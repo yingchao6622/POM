@@ -1,6 +1,8 @@
 services:
   pom:
-    build: .
+    image: ghcr.io/yingchao6622/pom:latest
+    # 如需本地自行构建，可取消下面注释并注释掉上面的 image
+    # build: .
     restart: unless-stopped
     ports:
       - "8080:8080"

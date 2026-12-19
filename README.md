@@ -25,13 +25,18 @@
 
 ## 快速启动后端（Docker）
 
+无需克隆仓库或本地编译，直接拉取 GHCR 多架构镜像（`linux/amd64` / `linux/arm64`）：
+
 ```bash
-cd backend
-cp config.example.yaml config.yaml
-# 按需修改设备地址与凭证，生产环境请关闭 demo 并配置 server.api_token
-mkdir -p data && sudo chown -R 10001:10001 data
-docker compose up -d --build
+mkdir -p pom/data && cd pom
+curl -fsSL https://raw.githubusercontent.com/yingchao6622/POM/main/backend/docker-compose.yml -o docker-compose.yml
+curl -fsSL https://raw.githubusercontent.com/yingchao6622/POM/main/backend/config.example.yaml -o config.yaml
+# 按需修改 config.yaml，生产环境请关闭 demo 并配置 server.api_token
+sudo chown -R 10001:10001 data
+docker compose up -d
 ```
+
+如需本地自建，把 `docker-compose.yml` 中的 `image:` 替换为 `build: .` 后执行 `docker compose up -d --build`。
 
 默认开启 `demo: true`，启动后可访问：
 - 健康检查：`http://localhost:8080/healthz`
