@@ -37,7 +37,7 @@ struct Index {
   private latest: Map<string, Traffic> = new Map<string, Traffic>()
   private tabs: string[] = ['总览', '代理', 'PVE', 'NAS', '网络', '统计', '设置']
   private version: number = 0
-  private visible: boolean = true
+  @Provide visible: boolean = true
 
   aboutToAppear(): void {
     this.init()

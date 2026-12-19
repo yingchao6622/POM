@@ -150,50 +150,6 @@ import kotlinx.coroutines.flow.filter
     }
 }
 
-@Composable private fun ActiveConnections(id: String) {
-    val c = LocalConsole.current
-    var query by remember { mutableStateOf("") }
-    var sort by remember { mutableStateOf("默认") }
-    Load(id, live = true, fetch = { connections(id) }) { active ->
-        val matches = active.connections.filter {
-            val m = it.metadata
-            "${m.host} ${m.destinationIP} ${m.sourceIP} ${it.rule} ${it.chains}".contains(query, true)
-        }
-        val shown = when (sort) {
-            "下载 ↓" -> matches.sortedByDescending { it.download }
-            "上传 ↓" -> matches.sortedByDescending { it.upload }
-            "域名" -> matches.sortedBy { it.metadata.host.ifBlank { it.metadata.destinationIP } }
-            else -> matches
-        }
-        Page {
-            item {
-                Panel("${shown.size} / ${active.connections.size} 连接") {
-                    Text("↓ ${bytes(active.downloadTotal)}    ↑ ${bytes(active.uploadTotal)}")
-                    OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("域名 / IP / 规则 / 代理") }, singleLine = true)
-                    Choices(listOf("默认", "下载 ↓", "上传 ↓", "域名"), sort) { sort = it }
-                    Confirm("全部断开", "将断开 $id 所有连接，包括未显示的连接。") { c.run { closeAll(id) } }
-                }
-            }
-            if (shown.isEmpty()) item { Text(if (query.isEmpty()) "暂无活跃连接" else "无匹配连接") }
-            items(shown, key = { it.id }) { conn ->
-                val m = conn.metadata
-                Panel("${m.host.ifBlank { m.destinationIP }}:${m.destinationPort}") {
-                    Text("${m.network}  ·  ${m.sourceIP}:${m.sourcePort}   ·   ${conn.rule}")
-                    Text(conn.chains.joinToString(" → "))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("↓ ${bytes(conn.download)}", color = MaterialTheme.colorScheme.primary)
-                            Text("↑ ${bytes(conn.upload)}", color = MaterialTheme.colorScheme.tertiary)
-                        }
-                        TextButton({ c.run("连接已断开") { close(id, conn.id) } }, enabled = !c.busy) {
-                            Text("断开", color = MaterialTheme.colorScheme.error)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
 
 @Composable private fun RuleList(id: String) {
     var query by remember { mutableStateOf("") }

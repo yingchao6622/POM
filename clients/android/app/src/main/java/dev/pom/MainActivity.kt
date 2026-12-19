@@ -137,7 +137,7 @@ private val targets = mapOf("openclash" to 1, "pve" to 2, "truenas" to 3, "mikro
                     Text(if (managing) "设备管理" else titles[page], Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
                     if (saved) {
                         if (!managing && (page == 0 || page == 6)) {
-                            TextButton({ managing = true }) { Text("设备管理") }
+                            IconButton({ managing = true }) { Icon(Icons.AutoMirrored.Filled.List, "设备管理") }
                         }
                         Badge(if (connected) "实时" else "重连中", connected)
                         IconButton({ c.refresh++ }) { Icon(Icons.Default.Refresh, "刷新") }
@@ -145,6 +145,17 @@ private val targets = mapOf("openclash" to 1, "pve" to 2, "truenas" to 3, "mikro
                 }
                 if (c.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 val devices = overview?.devices.orEmpty()
+                if (!managing && (page == 0 || page == 6)) {
+                    FilledTonalButton(
+                        onClick = { managing = true },
+                        enabled = saved,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.List, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (saved) "设备管理" else "设备管理 · 请先保存后端连接")
+                    }
+                }
                 if (managing) DeviceManager() else key(page) {
                     when (page) {
                         6 -> settings()

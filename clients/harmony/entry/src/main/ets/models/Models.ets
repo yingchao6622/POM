@@ -229,6 +229,7 @@ export interface Delays {
 }
 
 interface Metadata {
+  process?: string
   network: string
   type: string
   host: string

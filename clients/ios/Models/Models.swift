@@ -233,13 +233,33 @@ struct Connections: Codable, Sendable {
 
 struct Connection: Codable, Identifiable, Sendable {
     struct Metadata: Codable, Sendable {
-        let host, network, type, sourceIP, destinationIP, sourcePort, destinationPort: String?
+        let host, network, type, sourceIP, destinationIP, sourcePort, destinationPort, process: String?
+
+        enum CodingKeys: String, CodingKey {
+            case host, network, type, sourceIP, destinationIP, sourcePort, destinationPort, process
+        }
+
+        init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            func port(_ key: CodingKeys) throws -> String? {
+                if let number = try? values.decode(Int.self, forKey: key) { return String(number) }
+                return try values.decodeIfPresent(String.self, forKey: key)
+            }
+            host = try values.decodeIfPresent(String.self, forKey: .host)
+            network = try values.decodeIfPresent(String.self, forKey: .network)
+            type = try values.decodeIfPresent(String.self, forKey: .type)
+            sourceIP = try values.decodeIfPresent(String.self, forKey: .sourceIP)
+            destinationIP = try values.decodeIfPresent(String.self, forKey: .destinationIP)
+            sourcePort = try port(.sourcePort)
+            destinationPort = try port(.destinationPort)
+            process = try values.decodeIfPresent(String.self, forKey: .process)
+        }
     }
     let id: String
     let metadata: Metadata
     let upload, download: Int64
     let chains: [String]?
-    let rule, start: String?
+    let rule, rulePayload, start: String?
 }
 
 struct Rules: Codable, Sendable {
@@ -347,8 +367,4 @@ struct ConnectionMeter {
         previous = totals
         timestamp = time
     }
-}
-
-extension Connection {
-    var total: Double { Double(upload) + Double(download) }
 }

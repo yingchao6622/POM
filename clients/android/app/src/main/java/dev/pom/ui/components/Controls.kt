@@ -31,6 +31,7 @@ fun time(s: String) = runCatching {
 fun duration(s: Long) = "${s / 86400}天 ${s / 3600 % 24}时 ${s / 60 % 60}分"
 
 class Console(val api: ApiClient, val ws: WsClient, val scope: CoroutineScope) {
+    internal val connectionHistory = mutableMapOf<String, ConnectionHistory>()
     var refresh by mutableIntStateOf(0)
     var busy by mutableStateOf(false)
     var message by mutableStateOf("")

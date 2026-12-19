@@ -173,3 +173,5 @@ ws.stop()
 sockets[1].closed()
 assert.deepEqual(events, [true, 'overview', 'traffic', 'logs', false])
 console.log('PASS · resources, syntax patterns, 34 REST routes, envelopes, disposal, WS dispatch and reconnect')
+
+await import('./connections.mjs')

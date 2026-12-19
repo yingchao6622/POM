@@ -7,6 +7,7 @@ struct OverviewView: View {
     @State private var showAlerts = false
     var body: some View {
         List {
+            DeviceManagementLink()
             if let o = model.overview {
                 let s = o.summary
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
@@ -66,13 +67,7 @@ struct OverviewView: View {
             }
         }.navigationTitle("总览")
         .navigationDestination(isPresented: $showAlerts) { AlertList() }
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                NavigationLink { DeviceManagement() } label: {
-                    Label("设备管理", systemImage: "slider.horizontal.3")
-                }.disabled(!model.configured)
-            }
-        }.refreshable { await model.refresh() }
+        .refreshable { await model.refresh() }
     }
 
     private func metric(_ title: String, _ icon: String, _ value: String, _ color: Color) -> some View {

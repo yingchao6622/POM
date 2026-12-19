@@ -195,3 +195,14 @@ private struct DeviceEditor: View {
         }
     }
 }
+
+@MainActor
+struct DeviceManagementLink: View {
+    @Environment(Dashboard.self) private var model
+
+    var body: some View {
+        NavigationLink { DeviceManagement() } label: {
+            Label("设备管理", systemImage: "server.rack").font(.headline)
+        }.disabled(!model.configured)
+    }
+}

@@ -9,6 +9,7 @@ struct SettingsView: View {
     @State private var testing = false
     var body: some View {
         Form {
+            DeviceManagementLink()
             Section {
                 TextField("https://pom.example.com", text: $draft.address).keyboardType(.URL)
                 SecureField("API Token（可选）", text: $draft.token)
@@ -33,7 +34,6 @@ struct SettingsView: View {
             }
             .textInputAutocapitalization(.never).autocorrectionDisabled()
             Section("当前后端") {
-                NavigationLink { DeviceManagement() } label: { Label("设备管理", systemImage: "server.rack") }
                 NavigationLink("告警历史") { AlertList() }
                 Button("发送测试通知") {
                     model.perform { api in

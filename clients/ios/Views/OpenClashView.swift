@@ -14,6 +14,7 @@ private struct ClashPanel: View {
     @Environment(Dashboard.self) private var model
     let id: String
     @State private var page = "策略"
+    @State private var history = ConnectionHistory()
     @State private var snapshot: Connections?
     private let pages = ["策略", "连接", "规则", "订阅", "配置", "日志"]
     var body: some View {
@@ -41,7 +42,7 @@ private struct ClashPanel: View {
                     ProxyGrid(id: id, proxies: response.proxies)
                 }
             case "连接":
-                ActiveConnections(id: id, data: $snapshot)
+                ActiveConnections(id: id, data: $snapshot, history: $history)
                     .onDisappear { snapshot = nil }
             case "规则":
                 Remote(fetch: { try await $0.rules(id) }) { response in
@@ -181,88 +182,6 @@ private struct ModePicker: View {
             Text("全局").tag("global")
             Text("直连").tag("direct")
         }.pickerStyle(.segmented)
-    }
-}
-
-@MainActor
-private struct ActiveConnections: View {
-    @Environment(Dashboard.self) private var model
-    let id: String
-    @Binding var data: Connections?
-    @State private var meter = ConnectionMeter()
-    @State private var byRate = false
-    @State private var problem = ""
-    @State private var loading = false
-    @State private var lastFetch = Date.distantPast
-    @State private var trigger = 0
-
-    private func load() async {
-        loading = true
-        lastFetch = Date()
-        defer { loading = false }
-        do {
-            let snapshot = try await model.api.connections(id)
-            try Task.checkCancellation()
-            let totals = (snapshot.connections ?? []).reduce(into: [String: Double]()) { $0[$1.id] = $1.total }
-            meter.sample(totals, at: ProcessInfo.processInfo.systemUptime)
-            data = snapshot
-            problem = ""
-        } catch {
-            if !Task.isCancelled { problem = error.localizedDescription }
-        }
-    }
-
-    @State private var search = ""
-    @State private var confirm = false
-    private func detail(_ c: Connection) -> String {
-        [c.metadata.host, c.metadata.destinationIP, c.metadata.sourceIP, c.metadata.network, c.rule,
-         c.chains?.joined(separator: " → ")].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-    }
-    private var filtered: [Connection] {
-        (data?.connections ?? []).filter { search.isEmpty || detail($0).localizedCaseInsensitiveContains(search) }
-            .sorted { a, b in
-                let left = byRate ? meter.rates[a.id] ?? -1 : a.total
-                let right = byRate ? meter.rates[b.id] ?? -1 : b.total
-                return left == right ? a.id < b.id : left > right
-            }
-    }
-    var body: some View {
-        List {
-            Picker("降序排列", selection: $byRate) {
-                Text("总流量 ↓").tag(false)
-                Text("速率 ↓").tag(true)
-            }.pickerStyle(.segmented)
-            if !problem.isEmpty { Text(problem).foregroundStyle(Theme.danger) }
-            if loading && data == nil { ProgressView() }
-            let rows = filtered
-            Section("匹配 \(rows.count) 条 · ↓ \(Format.bytes(data?.downloadTotal ?? 0)) ↑ \(Format.bytes(data?.uploadTotal ?? 0))") {
-                Button("断开全部连接", role: .destructive) { confirm = true }
-                ForEach(rows) { c in
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(detail(c)).font(.subheadline)
-                        if byRate {
-                            Text(meter.rates[c.id].map(Format.rate) ?? "等待采样").chip(Theme.info)
-                        }
-                        HStack {
-                            Text("↓ " + Format.bytes(c.download)).foregroundStyle(Theme.download)
-                            Text("↑ " + Format.bytes(c.upload)).foregroundStyle(Theme.upload)
-                            Spacer()
-                            Button("断开", role: .destructive) {
-                                model.perform { try await $0.close(id, connection: c.id) }
-                            }.buttonStyle(.borderless)
-                        }.font(Theme.caption)
-                    }
-                }
-            }
-        }.searchable(text: $search, prompt: "域名、IP、策略或规则")
-        .task(id: [model.revision, trigger]) { await load() }
-        .onChange(of: model.samples.last?.time) {
-            if !loading && Date().timeIntervalSince(lastFetch) >= 2 { trigger += 1 }
-        }
-        .refreshable { if !loading { await load() } }
-        .confirmationDialog("包括未匹配的连接，确认全部断开？", isPresented: $confirm, titleVisibility: .visible) {
-            Button("全部断开", role: .destructive) { model.perform { try await $0.close(id) } }
-        }
     }
 }
 

@@ -1,3 +1,5 @@
+import { ConnectionBook } from '../core/Connections'
+import { ConnectionPanel } from '../components/ConnectionPanel'
 import * as M from '../models/Models'
 import { ApiClient } from '../core/ApiClient'
 import { Choices } from '../components/Controls'
@@ -17,9 +19,7 @@ export struct OpenClashPage {
   @State proxies: Record<string, M.ProxyItem> = {}
   @State group: string = ''
   @State delays: Record<string, number> = {}
-  @State connections: M.Connection[] = []
-  @State results: M.Connection[] = []
-  @State order: string = '下载量'
+  private book: ConnectionBook = new ConnectionBook()
   @State measuring: string = ''
   @State batch: boolean = false
   @State rules: M.Rule[] = []
@@ -50,9 +50,6 @@ export struct OpenClashPage {
         if (!this.proxies[this.group]?.all?.length) {
           this.group = this.groups()[0] ?? ''
         }
-      } else if (this.section === '连接') {
-        this.connections = (await this.api.connections(this.id)).connections ?? []
-        this.sortConnections()
       } else if (this.section === '规则') {
         this.rules = (await this.api.rules(this.id)).rules ?? []
       } else if (this.section === '订阅') {
@@ -123,24 +120,6 @@ export struct OpenClashPage {
     this.load(() => this.api.config(this.id, key, value))
   }
 
-  private description(c: M.Connection): string {
-    return c.metadata.sourceIP + ' → ' + c.metadata.destinationIP + ':' + c.metadata.destinationPort +
-      ' · ' + c.rule + ' · ' + (c.chains ?? []).join(' / ')
-  }
-
-  private sortConnections(): void {
-    const term = this.query.trim().toLowerCase()
-    const list = this.connections.filter((c: M.Connection) =>
-      (c.metadata.host + ' ' + this.description(c)).toLowerCase().includes(term))
-    list.sort((a: M.Connection, b: M.Connection): number => {
-      if (this.order === '最新') {
-        return Date.parse(b.start) - Date.parse(a.start)
-      }
-      return this.order === '上传量' ? b.upload - a.upload : b.download - a.download
-    })
-    this.results = list
-  }
-
   @Builder
   pill(label: string, tone: ResourceColor) {
     Text(label).fontSize(13).fontColor(tone).fontFamily('monospace')
@@ -199,7 +178,9 @@ export struct OpenClashPage {
       Row() {
         Text('OpenClash').fontSize(19).fontWeight(FontWeight.Bold).fontColor($r('app.color.ink'))
         Blank()
-        Button(this.busy ? '处理中…' : '刷新').enabled(!this.busy).onClick(() => { this.load() })
+        if (this.section !== '连接') {
+          Button(this.busy ? '处理中…' : '刷新').enabled(!this.busy).onClick(() => { this.load() })
+        }
       }.width('100%')
       if (this.feedback) {
         Text(this.feedback).fontSize(14).fontColor($r('app.color.muted')).lineHeight(21)
@@ -265,49 +246,17 @@ export struct OpenClashPage {
           }, (name: string) => name)
         }.width('100%')
         this.more(this.names().length)
-      } else if (this.section === '连接' || this.section === '规则') {
-        TextInput({ placeholder: '搜索域名、IP、规则或策略', text: this.query }).onChange((v: string) => {
+      } else if (this.section === '连接') {
+        ConnectionPanel({ device: this.id, book: this.book })
+      } else if (this.section === '规则') {
+        TextInput({ placeholder: '搜索规则或策略', text: this.query }).onChange((v: string) => {
           this.query = v
-          if (this.section === '连接') {
-            this.sortConnections()
-          }
           this.limit = 60
         })
-        if (this.section === '连接') {
-          Choices({ items: ['下载量', '上传量', '最新'], selected: this.order, choose: (v: string) => {
-            this.order = v
-            this.limit = 60
-            this.sortConnections()
-          } })
-          Row() {
-            Text('匹配 ' + this.results.length + ' / ' + this.connections.length).fontSize(14).fontColor($r('app.color.muted'))
-            Blank()
-            Button('全部断开').enabled(!this.busy && this.connections.length > 0)
-              .backgroundColor($r('app.color.danger_soft')).fontColor($r('app.color.danger')).onClick(() => {
-                confirmAction('断开所有连接（包含未显示的连接）', () => { this.load(() => this.api.closeAll(this.id)) })
-              })
-          }.width('100%')
-          ForEach(this.results.slice(0, this.limit), (c: M.Connection) => {
-            Column({ space: 6 }) {
-              Text(c.metadata.host || c.metadata.destinationIP).fontSize(19).fontWeight(FontWeight.Bold).fontColor($r('app.color.ink'))
-              Text(this.description(c)).fontSize(14).fontColor($r('app.color.muted')).lineHeight(21)
-              Row({ space: 6 }) {
-                Text('↓ ' + bytes(c.download)).fontSize(13).fontColor($r('app.color.cyan'))
-                Text('↑ ' + bytes(c.upload)).fontSize(13).fontColor($r('app.color.purple'))
-                Blank()
-                Button('断开').fontSize(13).height(32).enabled(!this.busy).backgroundColor($r('app.color.danger_soft'))
-                  .fontColor($r('app.color.danger')).onClick(() => { this.load(() => this.api.close(this.id, c.id)) })
-              }.width('100%')
-            }.width('100%').alignItems(HorizontalAlign.Start).padding(16).borderRadius(20)
-              .backgroundColor($r('app.color.panel')).border({ width: 1, color: $r('app.color.stroke') })
-          })
-          this.more(this.results.length)
-        } else {
-          ForEach(this.matches().slice(0, this.limit), (line: string) => {
-            Text(line).fontSize(14).fontColor($r('app.color.muted')).lineHeight(21)
-          })
-          this.more(this.matches().length)
-        }
+        ForEach(this.matches().slice(0, this.limit), (line: string) => {
+          Text(line).fontSize(14).fontColor($r('app.color.muted')).lineHeight(21)
+        })
+        this.more(this.matches().length)
       } else if (this.section === '订阅') {
         Choices({ items: ['proxies', 'rules'], selected: this.kind, choose: (v: string) => {
           if (!this.busy) {

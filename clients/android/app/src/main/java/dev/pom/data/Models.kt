@@ -245,11 +245,12 @@ data class Overview(
 @Serializable data class Metadata(
     val network: String = "", val type: String = "", val host: String = "",
     val sourceIP: String = "", val destinationIP: String = "",
-    val sourcePort: String = "", val destinationPort: String = ""
+    val sourcePort: String = "", val destinationPort: String = "", val process: String = ""
 )
 @Serializable data class Connection(
     val id: String, val metadata: Metadata = Metadata(), val upload: Long = 0, val download: Long = 0,
-    val chains: List<String> = emptyList(), val rule: String = "", val start: String = ""
+    val chains: List<String> = emptyList(), val rule: String = "", val start: String = "",
+    val rulePayload: String = ""
 )
 @Serializable data class Connections(
     val connections: List<Connection> = emptyList(), val uploadTotal: Long = 0,
