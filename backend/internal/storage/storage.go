@@ -44,7 +44,7 @@ func Open(path string) (*Store, error) {
 	}
 	if _, e = db.Exec(schema); e != nil {
 		db.Close()
-		return nil, e
+		return nil, errors.New("open sqlite " + path + ": " + e.Error())
 	}
 	return &Store{db}, nil
 }
