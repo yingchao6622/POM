@@ -19,8 +19,16 @@ import (
 type Store struct{ *sql.DB }
 
 func Open(path string) (*Store, error) {
-	if e := os.MkdirAll(filepath.Dir(path), 0750); e != nil {
+	dir := filepath.Dir(path)
+	if e := os.MkdirAll(dir, 0755); e != nil {
 		return nil, e
+	}
+	if f, e := os.CreateTemp(dir, ".pom-writecheck-*"); e != nil {
+		return nil, errors.New("data dir not writable " + dir + ": " + e.Error())
+	} else {
+		name := f.Name()
+		_ = f.Close()
+		_ = os.Remove(name)
 	}
 	db, e := sql.Open("sqlite", path)
 	if e != nil {
