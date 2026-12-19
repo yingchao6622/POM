@@ -3,6 +3,8 @@ package collector
 import (
 	"context"
 	"errors"
+	"fmt"
+	"log"
 	"time"
 
 	"pom/internal/model"
@@ -36,9 +38,27 @@ func (w *wrt) call(ctx context.Context, service, method string, args M) (M, erro
 			w.session = ""
 			return nil, e
 		}
+		if rpcErr := obj(obj(v)["error"]); rpcErr != nil {
+			code := integer(rpcErr["code"])
+			msg := str(rpcErr["message"])
+			w.session = ""
+			return nil, fmt.Errorf("ubus call failed: %s.%s (rpc code=%d: %s)", service, method, code, msg)
+		}
 		a := arr(obj(v)["result"])
 		if len(a) > 1 && integer(a[0]) == 0 && obj(a[1]) != nil {
 			return obj(a[1]), nil
+		}
+		if len(a) > 0 && integer(a[0]) != 0 {
+			code := integer(a[0])
+			w.session = ""
+			if service == "session" || code != 6 {
+				return nil, fmt.Errorf("ubus call failed: %s.%s (code=%d)", service, method, code)
+			}
+			// code=6 can be expired session or missing rpcd ACL; retry once after relogin
+			if attempt == 1 {
+				return nil, fmt.Errorf("ubus call failed: %s.%s (code=6: permission denied, check /usr/share/rpcd/acl.d)", service, method)
+			}
+			continue
 		}
 		w.session = ""
 		if service == "session" {
@@ -76,9 +96,11 @@ func (w *wrt) Poll(ctx context.Context) (any, error) {
 	for _, l := range arr(s["load"]) {
 		t.Load = append(t.Load, num(l)/65536)
 	}
-	t.Interfaces, e = w.interfaces(ctx)
-	if e != nil {
-		return nil, e
+	ifaces, ie := w.interfaces(ctx)
+	if ie != nil {
+		log.Printf("openwrt %s interfaces skipped: %v", w.ID, ie)
+	} else {
+		t.Interfaces = ifaces
 	}
 	return t, nil
 }
