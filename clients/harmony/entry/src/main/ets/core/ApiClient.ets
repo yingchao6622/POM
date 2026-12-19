@@ -54,6 +54,26 @@ export class ApiClient {
     return this.request<M.Device[]>('devices')
   }
 
+  deviceConfigs(): Promise<M.DeviceConfig[]> {
+    return this.request<M.DeviceConfig[]>('devices/config')
+  }
+
+  createDevice(draft: M.DeviceDraft, secret: string): Promise<M.DeviceConfig> {
+    return this.request<M.DeviceConfig>('devices', http.RequestMethod.POST, draft.body(secret))
+  }
+
+  updateDevice(draft: M.DeviceDraft, secret: string = ''): Promise<M.DeviceConfig> {
+    return this.request<M.DeviceConfig>('devices/' + part(draft.id.trim()), http.RequestMethod.PUT, draft.body(secret))
+  }
+
+  deleteDevice(id: string): Promise<Object> {
+    return this.request<Object>('devices/' + part(id), http.RequestMethod.DELETE)
+  }
+
+  testDevice(id: string): Promise<M.DeviceTest> {
+    return this.request<M.DeviceTest>('devices/' + part(id) + '/test', http.RequestMethod.POST)
+  }
+
   alerts(limit: number = 50): Promise<M.Alert[]> {
     return this.request<M.Alert[]>('alerts?limit=' + limit)
   }

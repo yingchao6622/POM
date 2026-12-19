@@ -153,7 +153,7 @@ struct POMApp: App {
             }
             .id(model.session)
             .environment(model)
-            .tint(.teal)
+            .tint(Theme.download)
             .preferredColorScheme(appearance == 0 ? nil : appearance == 1 ? .light : .dark)
             .overlay(alignment: .top) {
                 if model.busy { ProgressView("正在执行").padding().background(.regularMaterial, in: Capsule()) }

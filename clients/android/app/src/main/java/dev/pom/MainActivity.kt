@@ -15,7 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.*
@@ -38,11 +38,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             var theme by remember { mutableStateOf(store.theme) }
             val dark = when (theme) { "深色" -> true; "浅色" -> false; else -> isSystemInDarkTheme() }
-            val palette = if (dark) darkColorScheme(primary = Color(0xff66deca), primaryContainer = Color(0xff004f46),
-                onPrimary = Color(0xff003831), onPrimaryContainer = Color(0xff99f7e6), tertiary = Color(0xffffba89))
-            else lightColorScheme(primary = Color(0xff00695c), primaryContainer = Color(0xffaff5e5),
-                onPrimaryContainer = Color(0xff00382e), tertiary = Color(0xffa04b08))
-            MaterialTheme(colorScheme = palette) {
+            PomTheme(dark) {
                 var settings by remember { mutableStateOf<Settings?>(null) }
                 var ready by remember { mutableStateOf(false) }
                 var warning by remember { mutableStateOf("") }
@@ -116,9 +112,12 @@ private val targets = mapOf("openclash" to 1, "pve" to 2, "truenas" to 3, "mikro
             }
         }
     }
-    BackHandler(saved && page != 0) { page = 0 }
+    var managing by rememberSaveable { mutableStateOf(false) }
+    BackHandler(saved && (managing || page != 0)) {
+        if (managing) managing = false else page = 0
+    }
     val wide = LocalConfiguration.current.screenWidthDp >= 700
-    fun go(i: Int) { selected = ""; page = i }
+    fun go(i: Int) { managing = false; selected = ""; page = i }
     Scaffold(snackbarHost = { SnackbarHost(snack) }, bottomBar = {
         if (!wide && saved) NavigationBar {
             labels.forEachIndexed { i, name ->
@@ -134,15 +133,19 @@ private val targets = mapOf("openclash" to 1, "pve" to 2, "truenas" to 3, "mikro
             }
             Column(Modifier.weight(1f)) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(titles[page], Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
+                    if (managing) IconButton({ managing = false }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") }
+                    Text(if (managing) "设备管理" else titles[page], Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
                     if (saved) {
+                        if (!managing && (page == 0 || page == 6)) {
+                            TextButton({ managing = true }) { Text("设备管理") }
+                        }
                         Badge(if (connected) "实时" else "重连中", connected)
                         IconButton({ c.refresh++ }) { Icon(Icons.Default.Refresh, "刷新") }
                     }
                 }
                 if (c.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 val devices = overview?.devices.orEmpty()
-                key(page) {
+                if (managing) DeviceManager() else key(page) {
                     when (page) {
                         6 -> settings()
                         0 -> overview?.let { OverviewScreen(it) { d ->

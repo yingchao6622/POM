@@ -5,7 +5,7 @@ struct OpenClashView: View {
     var body: some View {
         DeviceScreen(kind: .openclash) { device in
             ClashPanel(id: device.id)
-        }.navigationTitle("OpenClash")
+        }.navigationTitle("OpenClash").navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -14,9 +14,24 @@ private struct ClashPanel: View {
     @Environment(Dashboard.self) private var model
     let id: String
     @State private var page = "策略"
+    @State private var snapshot: Connections?
     private let pages = ["策略", "连接", "规则", "订阅", "配置", "日志"]
     var body: some View {
         VStack {
+            Remote(fetch: { try await $0.clash(id) }) { status in
+                let speed = model.traffic[id]
+                let count = snapshot?.connections?.count ?? status.connections_count
+                let memory = snapshot?.memory ?? status.memory_bytes
+                VStack(spacing: 10) {
+                    ModePicker(id: id, mode: status.mode)
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 134))], spacing: 6) {
+                        Label(Format.rate(speed?.down_bps ?? status.down_bps), systemImage: "arrow.down").chip(Theme.download)
+                        Label(Format.rate(speed?.up_bps ?? status.up_bps), systemImage: "arrow.up").chip(Theme.upload)
+                        Label("\(count) 连接", systemImage: "link").chip(Theme.info)
+                        Label(Format.bytes(memory), systemImage: "memorychip").chip(.secondary)
+                    }
+                }.padding(.horizontal)
+            }
             Picker("面板", selection: $page) {
                 ForEach(pages, id: \.self) { Text($0).tag($0) }
             }.pickerStyle(.segmented).padding(.horizontal)
@@ -26,9 +41,8 @@ private struct ClashPanel: View {
                     ProxyGrid(id: id, proxies: response.proxies)
                 }
             case "连接":
-                Remote(fetch: { try await $0.connections(id) }) { response in
-                    ActiveConnections(id: id, data: response)
-                }
+                ActiveConnections(id: id, data: $snapshot)
+                    .onDisappear { snapshot = nil }
             case "规则":
                 Remote(fetch: { try await $0.rules(id) }) { response in
                     RuleList(rules: response.rules)
@@ -68,38 +82,55 @@ private struct ProxyGrid: View {
 
     var body: some View {
         let proxy = proxies[group]
-        let speed = model.traffic[id]
-        List {
-            Section {
-                HStack {
-                    Label(Format.rate(speed?.down_bps ?? 0), systemImage: "arrow.down").foregroundStyle(.teal)
-                    Spacer()
-                    Label(Format.rate(speed?.up_bps ?? 0), systemImage: "arrow.up").foregroundStyle(.indigo)
-                }.font(.headline.monospacedDigit())
-                Remote(fetch: { try await $0.clash(id) }) { status in
-                    ModePicker(id: id, mode: status.mode)
-                }
-            }
-            if let proxy {
-                Section {
-                    Picker("策略组", selection: Binding(get: { group }, set: { selected = $0 })) {
-                        ForEach(groups, id: \.self) { Text($0).tag($0) }
-                    }
-                    LabeledContent(proxy.type ?? "", value: proxy.now ?? "未选择")
-                    Button("整组测速", systemImage: "speedometer") {
-                        let target = group
-                        model.perform { api in
-                            let result = try await api.delays(id, target)
-                            delays.merge(result.delays) { _, new in new }
+        ScrollView {
+            VStack(spacing: 12) {
+                if let proxy {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Picker("策略组", selection: Binding(get: { group }, set: { selected = $0 })) {
+                            ForEach(groups, id: \.self) { Text($0).tag($0) }
                         }
+                        HStack {
+                            Text(proxy.now ?? "未选择").font(.headline)
+                            Spacer()
+                            Text(proxy.type ?? "策略组").chip(Theme.info)
+                        }
+                        Divider()
+                        HStack {
+                            Button("整组测速", systemImage: "speedometer") { measure(group) }
+                                .disabled(model.busy)
+                            Spacer()
+                            if measuring == group { ProgressView() }
+                            else if let feedback = results[group] {
+                                Text(feedback).font(Theme.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }.panel()
+                }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 138), spacing: 12)], spacing: 12) {
+                    ForEach(proxy?.all ?? proxies.keys.sorted(), id: \.self) { name in
+                        tile(name, active: proxy?.now == name)
                     }
-                }
+                }.buttonStyle(.plain)
+            }.padding()
+        }.background(Theme.canvas)
+    }
+
+    @State private var measuring: String?
+    @State private var results: [String: String] = [:]
+
+    private func measure(_ target: String) {
+        model.perform { api in
+            measuring = target
+            defer { measuring = nil }
+            do {
+                let values = try await api.delays(id, target).delays
+                delays.merge(values) { _, new in new }
+                let valid = values.values.filter { $0 > 0 }.count
+                results[target] = "\(valid) / \(values.count) 可用"
+            } catch {
+                results[target] = "测速失败"
+                throw error
             }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 138), spacing: 12)], spacing: 12) {
-                ForEach(proxy?.all ?? proxies.keys.sorted(), id: \.self) { name in
-                    tile(name, active: proxy?.now == name)
-                }
-            }.buttonStyle(.plain).listRowBackground(Color.clear).listRowInsets(EdgeInsets())
         }
     }
 
@@ -122,13 +153,19 @@ private struct ProxyGrid: View {
                 }
             } label: {
                 let label = ms.map { $0 > 0 ? "\($0) ms" : "超时" } ?? "测速"
-                Label(label, systemImage: "speedometer").font(.caption.bold())
-                    .foregroundStyle(ms.map(Format.latency) ?? Color.secondary)
+                let color = ms.map { value in
+                    value <= 0 ? Color.secondary : value < 100 ? Theme.good : value < 300 ? Theme.warning : Theme.danger
+                } ?? Theme.info
+                Label(label, systemImage: "speedometer").chip(color)
                     .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
             }
-        }.padding(12)
-        .background(active ? Color.teal.opacity(0.15) : Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(active ? Color.teal : Color.clear, lineWidth: 2))
+        }.panel(accent: active ? Theme.download : nil)
+        .overlay(alignment: .topTrailing) {
+            if active {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.download)
+                    .background(Theme.surface, in: Circle()).offset(x: 4, y: -4).allowsHitTesting(false)
+            }
+        }
     }
 }
 
@@ -151,7 +188,30 @@ private struct ModePicker: View {
 private struct ActiveConnections: View {
     @Environment(Dashboard.self) private var model
     let id: String
-    let data: Connections
+    @Binding var data: Connections?
+    @State private var meter = ConnectionMeter()
+    @State private var byRate = false
+    @State private var problem = ""
+    @State private var loading = false
+    @State private var lastFetch = Date.distantPast
+    @State private var trigger = 0
+
+    private func load() async {
+        loading = true
+        lastFetch = Date()
+        defer { loading = false }
+        do {
+            let snapshot = try await model.api.connections(id)
+            try Task.checkCancellation()
+            let totals = (snapshot.connections ?? []).reduce(into: [String: Double]()) { $0[$1.id] = $1.total }
+            meter.sample(totals, at: ProcessInfo.processInfo.systemUptime)
+            data = snapshot
+            problem = ""
+        } catch {
+            if !Task.isCancelled { problem = error.localizedDescription }
+        }
+    }
+
     @State private var search = ""
     @State private var confirm = false
     private func detail(_ c: Connection) -> String {
@@ -159,26 +219,47 @@ private struct ActiveConnections: View {
          c.chains?.joined(separator: " → ")].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
     }
     private var filtered: [Connection] {
-        (data.connections ?? []).filter { search.isEmpty || detail($0).localizedCaseInsensitiveContains(search) }
+        (data?.connections ?? []).filter { search.isEmpty || detail($0).localizedCaseInsensitiveContains(search) }
+            .sorted { a, b in
+                let left = byRate ? meter.rates[a.id] ?? -1 : a.total
+                let right = byRate ? meter.rates[b.id] ?? -1 : b.total
+                return left == right ? a.id < b.id : left > right
+            }
     }
     var body: some View {
         List {
-            Section("匹配 \(filtered.count) 条 · ↓ \(Format.bytes(data.downloadTotal)) ↑ \(Format.bytes(data.uploadTotal))") {
+            Picker("降序排列", selection: $byRate) {
+                Text("总流量 ↓").tag(false)
+                Text("速率 ↓").tag(true)
+            }.pickerStyle(.segmented)
+            if !problem.isEmpty { Text(problem).foregroundStyle(Theme.danger) }
+            if loading && data == nil { ProgressView() }
+            let rows = filtered
+            Section("匹配 \(rows.count) 条 · ↓ \(Format.bytes(data?.downloadTotal ?? 0)) ↑ \(Format.bytes(data?.uploadTotal ?? 0))") {
                 Button("断开全部连接", role: .destructive) { confirm = true }
-                ForEach(filtered) { c in
+                ForEach(rows) { c in
                     VStack(alignment: .leading, spacing: 6) {
                         Text(detail(c)).font(.subheadline)
+                        if byRate {
+                            Text(meter.rates[c.id].map(Format.rate) ?? "等待采样").chip(Theme.info)
+                        }
                         HStack {
-                            Text("↓ \(Format.bytes(c.download)) ↑ \(Format.bytes(c.upload))").font(.caption)
+                            Text("↓ " + Format.bytes(c.download)).foregroundStyle(Theme.download)
+                            Text("↑ " + Format.bytes(c.upload)).foregroundStyle(Theme.upload)
                             Spacer()
                             Button("断开", role: .destructive) {
                                 model.perform { try await $0.close(id, connection: c.id) }
                             }.buttonStyle(.borderless)
-                        }
+                        }.font(Theme.caption)
                     }
                 }
             }
         }.searchable(text: $search, prompt: "域名、IP、策略或规则")
+        .task(id: [model.revision, trigger]) { await load() }
+        .onChange(of: model.samples.last?.time) {
+            if !loading && Date().timeIntervalSince(lastFetch) >= 2 { trigger += 1 }
+        }
+        .refreshable { if !loading { await load() } }
         .confirmationDialog("包括未匹配的连接，确认全部断开？", isPresented: $confirm, titleVisibility: .visible) {
             Button("全部断开", role: .destructive) { model.perform { try await $0.close(id) } }
         }
@@ -246,9 +327,6 @@ private struct ClashSettings: View {
     var body: some View {
         List {
             Section("Mihomo · " + status.version) {
-                LabeledContent("内存", value: Format.bytes(status.memory_bytes))
-                LabeledContent("连接数", value: String(status.connections_count))
-                ModePicker(id: id, mode: status.mode)
                 Toggle("允许局域网", isOn: binding(status.allow_lan) { Patch(allowLan: $0) })
                 Toggle("IPv6", isOn: binding(status.ipv6) { Patch(ipv6: $0) })
                 Toggle("TUN", isOn: binding(status.tun_enabled) { Patch(tun: Patch.Tunnel(enable: $0)) })

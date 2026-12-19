@@ -33,6 +33,7 @@ struct SettingsView: View {
             }
             .textInputAutocapitalization(.never).autocorrectionDisabled()
             Section("当前后端") {
+                NavigationLink { DeviceManagement() } label: { Label("设备管理", systemImage: "server.rack") }
                 NavigationLink("告警历史") { AlertList() }
                 Button("发送测试通知") {
                     model.perform { api in

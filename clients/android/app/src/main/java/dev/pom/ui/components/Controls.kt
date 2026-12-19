@@ -75,7 +75,8 @@ fun <T : Any> Load(key: Any, live: Boolean = false, fetch: suspend ApiClient.() 
 }
 
 @Composable fun Panel(title: String, body: @Composable ColumnScope.() -> Unit) {
-    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp),
+    Card(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
@@ -94,20 +95,23 @@ fun <T : Any> Load(key: Any, live: Boolean = false, fetch: suspend ApiClient.() 
 }
 
 @Composable fun Badge(label: String, ok: Boolean) {
-    val colors = MaterialTheme.colorScheme
-    Surface(shape = RoundedCornerShape(50), color = if (ok) colors.primaryContainer else colors.errorContainer) {
-        Text("●  $label", Modifier.padding(10.dp, 5.dp), style = MaterialTheme.typography.labelMedium)
+    Pill("●  $label", if (ok) successColor() else MaterialTheme.colorScheme.error)
+}
+
+@Composable fun Pill(label: String, color: Color) {
+    Surface(shape = RoundedCornerShape(50), color = color.copy(alpha = .11f), contentColor = color) {
+        Text(label, Modifier.padding(9.dp, 4.dp), style = MaterialTheme.typography.labelMedium)
     }
 }
 
 @Composable fun Latency(ms: Long?, zeroIsTimeout: Boolean = true) {
     val color = when {
-        ms == null -> MaterialTheme.colorScheme.outline
+        ms == null -> MaterialTheme.colorScheme.onSurfaceVariant
         (zeroIsTimeout && ms <= 0) || ms > 300 -> MaterialTheme.colorScheme.error
-        ms > 120 -> Color(0xffb87a17)
-        else -> MaterialTheme.colorScheme.primary
+        ms > 120 -> warningColor()
+        else -> successColor()
     }
-    Text(when { ms == null -> "未测"; zeroIsTimeout && ms <= 0 -> "超时"; else -> "$ms ms" }, color = color)
+    Pill(when { ms == null -> "未测"; zeroIsTimeout && ms <= 0 -> "超时"; else -> "$ms ms" }, color = color)
 }
 
 @Composable fun Meter(label: String, pct: Double) {

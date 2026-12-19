@@ -1,7 +1,7 @@
 import { ApiClient } from '../core/ApiClient'
 import { Point } from '../models/Models'
 import { Choices } from './Controls'
-import { message } from './Format'
+import { message, rate } from './Format'
 
 @Component
 export struct Chart {
@@ -10,7 +10,7 @@ export struct Chart {
   private ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(new RenderingContextSettings(true))
   private ready: boolean = false
 
-  private line(data: number[], peak: number, color: string): void {
+  private line(data: number[], peak: number, color: string, tint: string): void {
     if (!data.length) {
       return
     }
@@ -31,8 +31,8 @@ export struct Chart {
     c.lineTo(0, height)
     c.closePath()
     const fill = c.createLinearGradient(0, 0, 0, height)
-    fill.addColorStop(0, color + '60')
-    fill.addColorStop(1, color + '04')
+    fill.addColorStop(0, tint)
+    fill.addColorStop(1, 'rgba(128,156,200,0)')
     c.fillStyle = fill
     c.fill()
   }
@@ -45,15 +45,39 @@ export struct Chart {
     let peak = 0.01
     this.values.forEach((n: number) => { peak = Math.max(peak, n) })
     this.secondary.forEach((n: number) => { peak = Math.max(peak, n) })
-    this.line(this.values, peak, '#14B89B')
-    this.line(this.secondary, peak, '#648EFF')
+    const c = this.ctx
+    c.strokeStyle = 'rgba(132,153,183,0.32)'
+    c.lineWidth = 1
+    for (let i = 0; i <= 4; i++) {
+      const y = 6 + (c.height - 12) * i / 4
+      c.beginPath()
+      c.moveTo(0, y)
+      c.lineTo(c.width, y)
+      c.stroke()
+    }
+    this.line(this.values, peak, '#069FB7', 'rgba(6,159,183,0.28)')
+    this.line(this.secondary, peak, '#9270ED', 'rgba(146,112,237,0.24)')
+  }
+
+  private peakOf(data: number[]): string {
+    let high = 0
+    data.forEach((v: number) => { high = Math.max(high, v) })
+    return rate(high)
   }
 
   build() {
-    Canvas(this.ctx).height(136).width('100%').onReady(() => {
-      this.ready = true
-      this.paint()
-    })
+    Column({ space: 8 }) {
+      Canvas(this.ctx).height(136).width('100%').onReady(() => {
+        this.ready = true
+        this.paint()
+      }).onAreaChange(() => { this.paint() })
+      if (this.secondary.length) {
+        Text('↓ 峰值 ' + this.peakOf(this.values) + '  ·  当前 ' + rate(this.values[this.values.length - 1] ?? 0))
+          .fontFamily('monospace').fontSize(12).fontColor($r('app.color.cyan'))
+        Text('↑ 峰值 ' + this.peakOf(this.secondary) + '  ·  当前 ' + rate(this.secondary[this.secondary.length - 1]))
+          .fontFamily('monospace').fontSize(12).fontColor($r('app.color.purple'))
+      }
+    }.width('100%').alignItems(HorizontalAlign.Start)
   }
 }
 
@@ -99,8 +123,8 @@ export struct History {
         high = Math.max(high, p.max)
         return p.avg
       })
-      this.info = 'avg ' + (sum / points.length).toFixed(2) + '   min ' + low.toFixed(2) +
-        '   max ' + high.toFixed(2) + ' ' + data.unit
+      this.info = '最新 ' + points[points.length - 1].avg.toFixed(2) + '   均值 ' + (sum / points.length).toFixed(2) + '   最低 ' + low.toFixed(2) +
+        '   最高 ' + high.toFixed(2) + ' ' + data.unit
       this.span = points[0].ts.slice(5, 16) + ' → ' + points[points.length - 1].ts.slice(5, 16) + ' · ' + data.resolution
     } catch (e) {
       if (request === this.serial) {
@@ -121,6 +145,7 @@ export struct History {
         Text(this.span).fontSize(14).fontColor($r('app.color.muted')).lineHeight(21)
       }
       Text(this.info).fontSize(14).fontColor($r('app.color.muted')).lineHeight(21)
-    }.width('100%').alignItems(HorizontalAlign.Start).padding(16).borderRadius(20).backgroundColor($r('app.color.panel'))
+    }.width('100%').alignItems(HorizontalAlign.Start).padding(16).borderRadius(20)
+      .backgroundColor($r('app.color.panel')).border({ width: 1, color: $r('app.color.stroke') })
   }
 }

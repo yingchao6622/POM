@@ -17,7 +17,7 @@ export function uptime(sec: number): string {
 }
 
 export function latencyColor(ms: number): ResourceColor {
-  return ms <= 0 || ms >= 400 ? $r('app.color.danger') : ms >= 180 ? '#D99223' : $r('app.color.accent')
+  return ms < 0 ? $r('app.color.muted') : ms === 0 || ms >= 400 ? $r('app.color.danger') : ms >= 180 ? $r('app.color.warning') : $r('app.color.accent')
 }
 
 export function message(error: Error): string {

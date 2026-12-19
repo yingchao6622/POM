@@ -5,9 +5,7 @@ struct Badge: View {
     let text: String
     var good: Bool
     var body: some View {
-        let color: Color = good ? .green : .orange
-        Text(text).font(.caption.bold()).foregroundStyle(color)
-            .padding(.horizontal, 9).padding(.vertical, 4).background(color.opacity(0.13), in: Capsule())
+        Text(text).chip(good ? Theme.good : Theme.warning)
     }
 }
 
@@ -18,8 +16,8 @@ struct Usage: View {
     var body: some View {
         let fraction = min(1, max(0, Double(used) / Double(max(1, total))))
         VStack {
-            LabeledContent(title, value: Format.bytes(used) + " / " + Format.bytes(total)).font(.subheadline)
-            ProgressView(value: fraction).tint(fraction > 0.85 ? .orange : .teal)
+            LabeledContent(title, value: Format.bytes(used) + " / " + Format.bytes(total)).font(.subheadline.monospacedDigit())
+            ProgressView(value: fraction).tint(fraction > 0.85 ? Theme.warning : Theme.download)
         }
     }
 }
@@ -30,9 +28,9 @@ struct Ring: View {
     let text: String
     var body: some View {
         ZStack {
-            Circle().stroke(.teal.opacity(0.15), lineWidth: 7)
+            Circle().stroke(Theme.download.opacity(0.15), lineWidth: 7)
             Circle().trim(from: 0, to: CGFloat(min(1, max(0, fraction))))
-                .stroke(.teal, style: StrokeStyle(lineWidth: 7, lineCap: .round)).rotationEffect(.degrees(-90))
+                .stroke(Theme.download, style: StrokeStyle(lineWidth: 7, lineCap: .round)).rotationEffect(.degrees(-90))
             Text(text).font(.headline.monospacedDigit()).minimumScaleFactor(0.5)
         }.frame(width: 74, height: 74).padding(6)
     }

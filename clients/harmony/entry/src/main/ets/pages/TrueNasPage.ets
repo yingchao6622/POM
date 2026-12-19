@@ -51,14 +51,16 @@ export struct TrueNasPage {
           Text(this.data.hostname + ' · ' + this.data.version).fontSize(19).fontWeight(FontWeight.Bold).fontColor($r('app.color.ink'))
           Text('CPU ' + this.data.cpu_pct.toFixed(1) + '%  ·  ' + uptime(this.data.uptime_sec)).fontSize(14).fontColor($r('app.color.muted')).lineHeight(21)
           Meter({ label: '内存', used: this.data.mem_used, total: this.data.mem_total })
-        }.width('100%').alignItems(HorizontalAlign.Start).padding(16).borderRadius(20).backgroundColor($r('app.color.panel'))
+        }.width('100%').alignItems(HorizontalAlign.Start).padding(16).borderRadius(20)
+          .backgroundColor($r('app.color.panel')).border({ width: 1, color: $r('app.color.stroke') })
         Text('ZFS 存储池').fontSize(19).fontWeight(FontWeight.Bold).fontColor($r('app.color.ink'))
         ForEach(this.data.pools ?? [], (pool: M.Pool) => {
           Column({ space: 8 }) {
             Badge({ label: pool.name + ' · ' + pool.status, good: pool.healthy && pool.status === 'ONLINE' })
             Meter({ label: pool.used_pct.toFixed(1) + '%', used: pool.used_bytes, total: pool.total_bytes })
             Button('查看容量历史').onClick(() => { this.metric = 'truenas.pool.' + pool.name + '.used_pct' })
-          }.width('100%').alignItems(HorizontalAlign.Start).padding(16).borderRadius(20).backgroundColor($r('app.color.panel'))
+          }.width('100%').alignItems(HorizontalAlign.Start).padding(16).borderRadius(20)
+            .backgroundColor($r('app.color.panel')).border({ width: 1, color: $r('app.color.stroke') })
         })
         Choices({ items: ['cpu_pct', 'mem_pct'], selected: this.metric, choose: (v: string) => { this.metric = v } })
         History({ device: this.id, metric: this.metric })
@@ -67,7 +69,8 @@ export struct TrueNasPage {
           Column({ space: 6 }) {
             Text(disk.name + ' · ' + disk.model + ' · ' + bytes(disk.size_bytes)).fontSize(14).fontColor($r('app.color.muted')).lineHeight(21)
             Text(disk.temp_c + ' °C  ·  SMART ' + (disk.smart_status || '未知')).fontSize(19).fontWeight(FontWeight.Bold).fontColor($r('app.color.ink'))
-          }.width('100%').alignItems(HorizontalAlign.Start).padding(16).borderRadius(20).backgroundColor($r('app.color.panel'))
+          }.width('100%').alignItems(HorizontalAlign.Start).padding(16).borderRadius(20)
+            .backgroundColor($r('app.color.panel')).border({ width: 1, color: $r('app.color.stroke') })
         })
         Text('系统告警').fontSize(19).fontWeight(FontWeight.Bold).fontColor($r('app.color.ink'))
         ForEach(this.data.alerts ?? [], (a: M.NASAlert) => {
@@ -76,7 +79,8 @@ export struct TrueNasPage {
             Text(a.formatted)
             Button(a.dismissed ? '已忽略' : '忽略').enabled(!a.dismissed && !this.busy)
               .onClick(() => { this.load(() => this.api.dismiss(this.id, a.uuid)) })
-          }.width('100%').alignItems(HorizontalAlign.Start).padding(16).borderRadius(20).backgroundColor($r('app.color.panel'))
+          }.width('100%').alignItems(HorizontalAlign.Start).padding(16).borderRadius(20)
+            .backgroundColor($r('app.color.panel')).border({ width: 1, color: $r('app.color.stroke') })
         })
       }
     }.width('100%').alignItems(HorizontalAlign.Start)

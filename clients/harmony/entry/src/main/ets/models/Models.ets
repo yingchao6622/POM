@@ -313,3 +313,58 @@ export class LiveLog {
     this.line = line
   }
 }
+
+export interface DeviceConfig {
+  id: string
+  name: string
+  type: string
+  url: string
+  username: string
+  enabled: boolean
+  insecure_skip_verify: boolean
+  has_password: boolean
+  has_token: boolean
+  has_api_key: boolean
+}
+
+export interface DeviceTest {
+  online: boolean
+  latency_ms: number
+  error: string
+}
+
+export class DeviceDraft {
+  id: string = ''
+  name: string = ''
+  type: string = 'pve'
+  url: string = ''
+  username: string = ''
+  enabled: boolean = true
+  insecure_skip_verify: boolean = false
+
+  constructor(source?: DeviceConfig) {
+    if (source) {
+      this.id = source.id
+      this.name = source.name
+      this.type = source.type
+      this.url = source.url
+      this.username = source.username
+      this.enabled = source.enabled
+      this.insecure_skip_verify = source.insecure_skip_verify
+    }
+  }
+
+  body(secret: string): string {
+    const data: Record<string, string | boolean> = {
+      'id': this.id.trim(), 'name': this.name.trim() || this.id.trim(), 'type': this.type,
+      'url': this.url.trim(), 'username': this.username.trim(), 'enabled': this.enabled,
+      'insecure_skip_verify': this.insecure_skip_verify
+    }
+    if (secret.length > 0) {
+      const key = this.type === 'truenas' ? 'api_key' :
+        this.type === 'openwrt' || this.type === 'mikrotik' ? 'password' : 'token'
+      data[key] = secret
+    }
+    return JSON.stringify(data)
+  }
+}

@@ -47,6 +47,8 @@ xcodebuild -project POM.xcodeproj -scheme POM -configuration Debug \
 3. 工程仅设置 NSAllowsLocalNetworking。若明文 HTTP 被 ATS 阻止，请使用受信任的 HTTPS 或本地 .local 主机名。不要全局关闭 ATS。地址和令牌作为同一条 Keychain 记录保存，仅在本机解锁时可用。外观偏好由 AppStorage 保存。
 4. 进入前台时先获取总览和告警，再订阅 overview、traffic、logs。断开后按 1 至 30 秒指数退避重连，离开活跃状态时取消连接。日志仅在内存中保留每台设备最近 200 条。
 5. MikroTik 支持开关接口和 DHCP 租约，OpenWrt 按契约只读。修改管理接口可能导致失联。真实设备操作后，后端采集可能延迟，必要时下拉刷新核对状态。
+6. 从总览右上角或「设置 → 设备管理」进入。管理接口要求后端配置令牌，列表不含模拟设备。编辑时密钥留空会沿用旧值。测试连接使用已保存的配置，停用设备也能测试，最长等待 25 秒。删除设备会保留历史指标和告警。
+7. 「代理 → 连接」默认按累计流量降序排列。速率取相邻快照的上下行总字节差除以经过的秒数。首次采样或计数器重置时显示等待采样。收到实时流量事件后，页面最多每两秒自动刷新一次，也可下拉刷新。
 
 ## 4. 工程和测试
 
@@ -55,6 +57,6 @@ xcodebuild -project POM.xcodeproj -scheme POM -configuration Debug \
 | Core、Models | REST、WS、Keychain、历史采样处理及 Codable 模型 |
 | Views、Components | Dashboard 状态管理、页面、图表与格式化 |
 | Widget | WidgetKit 时间线与 App Group 快照 |
-| Tests | 路径编码、鉴权、错误、空值、配置键、事件与曲线测试 |
+| Tests | 路径编码、鉴权、错误、空值、配置键、事件、曲线、设备管理接口与连接速率测试 |
 
 在本目录执行 `swift test -Xswiftc -strict-concurrency=complete`。Package.swift 独立检查核心层。Linux 使用 FoundationNetworking，跳过依赖 Security 的 Keychain 实现。应用、扩展、签名、系统网络权限和真机 Keychain 仍需在 Xcode 中验证。重新生成工程会覆盖手改的工程配置，请将持久修改写入 project.yml。

@@ -74,7 +74,8 @@ export struct NetworkPage {
           Text(this.title).fontSize(19).fontWeight(FontWeight.Bold).fontColor($r('app.color.ink'))
           Text(this.detail).fontSize(14).fontColor($r('app.color.muted')).lineHeight(21)
           Meter({ label: '内存', used: this.used, total: this.total })
-        }.width('100%').alignItems(HorizontalAlign.Start).padding(16).borderRadius(20).backgroundColor($r('app.color.panel'))
+        }.width('100%').alignItems(HorizontalAlign.Start).padding(16).borderRadius(20)
+          .backgroundColor($r('app.color.panel')).border({ width: 1, color: $r('app.color.stroke') })
       }
       Choices({ items: ['net_rx_bps', 'net_tx_bps', 'temp_c'], selected: this.metric, choose: (v: string) => { this.metric = v } })
       History({ device: this.id, metric: this.metric })
@@ -97,7 +98,8 @@ export struct NetworkPage {
           Choices({ items: ['接收历史', '发送历史'], choose: (v: string) => {
             this.metric = this.kind + '.iface.' + port.name + (v === '接收历史' ? '.rx_bps' : '.tx_bps')
           } })
-        }.width('100%').alignItems(HorizontalAlign.Start).padding(16).borderRadius(20).backgroundColor($r('app.color.panel'))
+        }.width('100%').alignItems(HorizontalAlign.Start).padding(16).borderRadius(20)
+          .backgroundColor($r('app.color.panel')).border({ width: 1, color: $r('app.color.stroke') })
       })
       if (this.kind === 'mikrotik') {
         Text('DHCP 租约 · ' + this.leases.length).fontSize(19).fontWeight(FontWeight.Bold).fontColor($r('app.color.ink'))

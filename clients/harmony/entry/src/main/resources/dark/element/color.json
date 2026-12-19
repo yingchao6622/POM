@@ -2,27 +2,59 @@
   "color": [
     {
       "name": "canvas",
-      "value": "#0E1721"
+      "value": "#0B111C"
     },
     {
       "name": "panel",
-      "value": "#192634"
+      "value": "#151F30"
     },
     {
       "name": "ink",
-      "value": "#ECF4FF"
+      "value": "#EFF5FF"
     },
     {
       "name": "muted",
-      "value": "#ABBED0"
+      "value": "#A9BCD5"
     },
     {
       "name": "accent",
-      "value": "#65E2C1"
+      "value": "#5EE1AC"
     },
     {
       "name": "danger",
-      "value": "#FF8C80"
+      "value": "#FF8896"
+    },
+    {
+      "name": "warning",
+      "value": "#FFC569"
+    },
+    {
+      "name": "cyan",
+      "value": "#50D6ED"
+    },
+    {
+      "name": "purple",
+      "value": "#B6A3FF"
+    },
+    {
+      "name": "stroke",
+      "value": "#2A3950"
+    },
+    {
+      "name": "surface",
+      "value": "#202E43"
+    },
+    {
+      "name": "primary",
+      "value": "#086D72"
+    },
+    {
+      "name": "selected",
+      "value": "#123839"
+    },
+    {
+      "name": "danger_soft",
+      "value": "#422432"
     }
   ]
 }

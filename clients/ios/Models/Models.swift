@@ -282,3 +282,73 @@ enum Maintenance: String, CaseIterable, Sendable {
 
 struct Delay: Codable, Sendable { let delay_ms: Int }
 struct Delays: Codable, Sendable { let delays: [String: Int] }
+
+struct DeviceConfig: Decodable, Identifiable, Sendable {
+    let id, name, url, username: String
+    let type: Kind
+    let enabled, insecure_skip_verify, has_password, has_token, has_api_key: Bool
+}
+
+struct DeviceTest: Decodable, Sendable {
+    let online: Bool
+    let latency_ms: Int64
+    let error: String
+}
+
+struct DeviceDraft: Sendable {
+    var id = "", name = "", url = "", username = ""
+    var type = Kind.pve
+    var enabled = true, insecure_skip_verify = false
+    var password = "", token = "", api_key = ""
+
+    init(_ saved: DeviceConfig? = nil) {
+        guard let saved else { return }
+        id = saved.id
+        name = saved.name
+        url = saved.url
+        username = saved.username
+        type = saved.type
+        enabled = saved.enabled
+        insecure_skip_verify = saved.insecure_skip_verify
+    }
+
+    func body() throws -> Data {
+        struct Payload: Encodable {
+            let id, name, url, username: String
+            let type: Kind
+            let enabled, insecure_skip_verify: Bool
+            let password, token, api_key: String?
+        }
+        let basic = type == .mikrotik || type == .openwrt
+        let bearer = type == .pve || type == .openclash
+        return try JSONEncoder().encode(Payload(
+            id: id, name: name, url: url, username: bearer ? "" : username,
+            type: type, enabled: enabled, insecure_skip_verify: insecure_skip_verify,
+            password: basic && !password.isEmpty ? password : nil,
+            token: bearer && !token.isEmpty ? token : nil,
+            api_key: type == .truenas && !api_key.isEmpty ? api_key : nil))
+    }
+}
+
+struct ConnectionMeter {
+    private var previous: [String: Double] = [:]
+    private var timestamp: TimeInterval?
+    private(set) var rates: [String: Double] = [:]
+
+    mutating func sample(_ totals: [String: Double], at time: TimeInterval) {
+        rates.removeAll(keepingCapacity: true)
+        if let timestamp, time > timestamp {
+            for (id, total) in totals {
+                if let before = previous[id], total >= before {
+                    rates[id] = (total - before) / (time - timestamp)
+                }
+            }
+        }
+        previous = totals
+        timestamp = time
+    }
+}
+
+extension Connection {
+    var total: Double { Double(upload) + Double(download) }
+}

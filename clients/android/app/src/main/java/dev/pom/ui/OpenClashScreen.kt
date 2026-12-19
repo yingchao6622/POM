@@ -1,6 +1,8 @@
 package dev.pom.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -38,10 +40,50 @@ import kotlinx.coroutines.flow.filter
     }
 }
 
+@Composable private fun ClashStatus(id: String) {
+    val c = LocalConsole.current
+    var traffic by remember(id) { mutableStateOf<Traffic?>(null) }
+    LaunchedEffect(id) {
+        c.ws.traffic.filter { it.id == id }.collect { traffic = it.value }
+    }
+    Load(id, live = true, fetch = { clash(id) }) { status ->
+        val modes = mapOf("rule" to "规则", "global" to "全局", "direct" to "直连")
+        Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    modes.keys.forEachIndexed { i, mode ->
+                        SegmentedButton(selected = status.mode.equals(mode, true),
+                            onClick = { c.run("模式已切换") { config(id, Config(mode = mode)) } },
+                            enabled = !c.busy, shape = SegmentedButtonDefaults.itemShape(i, modes.size)) {
+                            Text(modes.getValue(mode))
+                        }
+                    }
+                }
+                Row {
+                    Text("↓ ${rate(traffic?.down ?: status.downBps)}", Modifier.weight(1f),
+                        color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium)
+                    Text("↑ ${rate(traffic?.up ?: status.upBps)}", Modifier.weight(1f),
+                        color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.titleMedium)
+                }
+                HorizontalDivider()
+                Strip {
+                    Text("${status.connectionsCount} 连接", style = MaterialTheme.typography.labelLarge)
+                    Text("内存 ${bytes(status.memoryBytes)}", style = MaterialTheme.typography.labelLarge)
+                    Text(status.version, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
+
 @Composable private fun Strategies(id: String) {
     val c = LocalConsole.current
     var group by remember { mutableStateOf("") }
     var delays by remember { mutableStateOf(emptyMap<String, Int>()) }
+    var testing by remember { mutableStateOf<String?>(null) }
+    val feedback = remember { mutableStateMapOf<String, String>() }
     val columns = (LocalConfiguration.current.screenWidthDp / 165).coerceIn(2, 5)
     Load(id, fetch = { proxies(id) }) { proxies ->
         val groups = proxies.filterValues { it.all.isNotEmpty() }
@@ -49,21 +91,32 @@ import kotlinx.coroutines.flow.filter
         val current = groups[name]
         val nodes = current?.all ?: proxies.keys.toList()
         Page {
-            item {
-                Load(id, live = true, fetch = { clash(id) }) { status ->
-                    Panel("${status.version}   ·   ${status.connectionsCount} 连接   ·   ${bytes(status.memoryBytes)}") {
-                        Text("↓ ${rate(status.downBps)}    ↑ ${rate(status.upBps)}")
-                        Choices(listOf("rule", "global", "direct"), status.mode.lowercase()) {
-                            c.run { config(id, Config(mode = it)) }
-                        }
-                    }
-                }
-            }
+            item { ClashStatus(id) }
             if (current != null) item {
-                Column {
+                Panel("策略组  ·  ${nodes.size} 个节点") {
                     Choices(groups.keys.toList(), name) { group = it }
-                    Text("${current.type}   ·   已选 ${current.now}")
-                    OutlinedButton({ c.run("整组测速完成") { delays = delays + delayGroup(id, name) } }) { Text("整组测速") }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(current.type, style = MaterialTheme.typography.labelMedium)
+                            Text(current.now.ifBlank { "未选择" }, style = MaterialTheme.typography.titleSmall)
+                        }
+                        OutlinedButton({
+                            c.run("整组测速完成") {
+                                testing = name
+                                feedback.remove(name)
+                                try {
+                                    val result = delayGroup(id, name)
+                                    delays = delays + result
+                                    feedback[name] = "已测 ${result.size} 个 · 可用 ${result.values.count { it > 0 }} 个"
+                                } finally {
+                                    testing = null
+                                    if (name !in feedback) feedback[name] = "测速失败，请重试"
+                                }
+                            }
+                        }, enabled = !c.busy) { Text(if (testing == name) "测速中…" else "整组测速") }
+                    }
+                    if (testing == name) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    feedback[name]?.let { Text(it, style = MaterialTheme.typography.labelMedium) }
                 }
             }
             items(nodes.chunked(columns)) { row ->
@@ -71,15 +124,22 @@ import kotlinx.coroutines.flow.filter
                     row.forEach { node ->
                         val proxy = proxies[node]
                         val ms = delays[node] ?: proxy?.history?.lastOrNull()?.delay
+                        val selected = current?.now == node
+                        val colors = MaterialTheme.colorScheme
                         Card(onClick = { c.run { select(id, name, node) } }, modifier = Modifier.weight(1f),
                             enabled = current != null && !c.busy,
-                            colors = CardDefaults.cardColors(containerColor = if (current?.now == node)
+                            border = if (selected) BorderStroke(2.dp, colors.primary) else BorderStroke(1.dp, colors.outlineVariant),
+                            colors = CardDefaults.cardColors(containerColor = if (selected)
                                 MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer)) {
                             Column(Modifier.padding(12.dp)) {
-                                Text(node, style = MaterialTheme.typography.titleSmall)
+                                Text(node, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                if (selected) Text("✓ 已选中", color = colors.primary, style = MaterialTheme.typography.labelMedium)
                                 Text(proxy?.type.orEmpty(), style = MaterialTheme.typography.labelSmall)
-                                Latency(ms?.toLong())
-                                TextButton({ c.run("测速完成") { delays = delays + (node to delayNode(id, node)) } }) { Text("测速") }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Box(Modifier.weight(1f)) { Latency(ms?.toLong()) }
+                                    TextButton({ c.run("测速完成") { delays = delays + (node to delayNode(id, node)) } },
+                                        enabled = !c.busy, contentPadding = PaddingValues(4.dp), modifier = Modifier.width(48.dp)) { Text("测速") }
+                                }
                             }
                         }
                     }
@@ -93,26 +153,42 @@ import kotlinx.coroutines.flow.filter
 @Composable private fun ActiveConnections(id: String) {
     val c = LocalConsole.current
     var query by remember { mutableStateOf("") }
+    var sort by remember { mutableStateOf("默认") }
     Load(id, live = true, fetch = { connections(id) }) { active ->
-        val shown = active.connections.filter {
+        val matches = active.connections.filter {
             val m = it.metadata
             "${m.host} ${m.destinationIP} ${m.sourceIP} ${it.rule} ${it.chains}".contains(query, true)
+        }
+        val shown = when (sort) {
+            "下载 ↓" -> matches.sortedByDescending { it.download }
+            "上传 ↓" -> matches.sortedByDescending { it.upload }
+            "域名" -> matches.sortedBy { it.metadata.host.ifBlank { it.metadata.destinationIP } }
+            else -> matches
         }
         Page {
             item {
                 Panel("${shown.size} / ${active.connections.size} 连接") {
                     Text("↓ ${bytes(active.downloadTotal)}    ↑ ${bytes(active.uploadTotal)}")
-                    OutlinedTextField(query, { query = it }, label = { Text("域名 / IP / 规则 / 代理") }, singleLine = true)
+                    OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("域名 / IP / 规则 / 代理") }, singleLine = true)
+                    Choices(listOf("默认", "下载 ↓", "上传 ↓", "域名"), sort) { sort = it }
                     Confirm("全部断开", "将断开 $id 所有连接，包括未显示的连接。") { c.run { closeAll(id) } }
                 }
             }
+            if (shown.isEmpty()) item { Text(if (query.isEmpty()) "暂无活跃连接" else "无匹配连接") }
             items(shown, key = { it.id }) { conn ->
                 val m = conn.metadata
                 Panel("${m.host.ifBlank { m.destinationIP }}:${m.destinationPort}") {
                     Text("${m.network}  ·  ${m.sourceIP}:${m.sourcePort}   ·   ${conn.rule}")
                     Text(conn.chains.joinToString(" → "))
-                    Text("↓ ${bytes(conn.download)}    ↑ ${bytes(conn.upload)}")
-                    OutlinedButton({ c.run { close(id, conn.id) } }) { Text("断开") }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("↓ ${bytes(conn.download)}", color = MaterialTheme.colorScheme.primary)
+                            Text("↑ ${bytes(conn.upload)}", color = MaterialTheme.colorScheme.tertiary)
+                        }
+                        TextButton({ c.run("连接已断开") { close(id, conn.id) } }, enabled = !c.busy) {
+                            Text("断开", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
                 }
             }
         }

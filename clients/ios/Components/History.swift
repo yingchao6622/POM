@@ -45,6 +45,7 @@ private struct SeriesChart: View {
 
     var body: some View {
         let rows = data.readings
+        let color = series.metric.contains("up_bps") || series.metric.contains("tx_bps") ? Theme.upload : Theme.download
         if rows.isEmpty {
             Text("该范围暂无采样").foregroundStyle(.secondary)
         } else {
@@ -57,6 +58,7 @@ private struct SeriesChart: View {
             VStack(alignment: .leading, spacing: 14) {
                 Text(nearest?.id.formatted() ?? "区间统计 · " + series.resolution).foregroundStyle(.secondary)
                 HStack {
+                    if nearest == nil, let last = rows.last { statistic("最新", last.point.avg) }
                     statistic("平均", avg)
                     statistic("最低", low)
                     statistic("最高", high)
@@ -64,14 +66,14 @@ private struct SeriesChart: View {
                 Chart {
                     ForEach(data.plotted) { r in
                         AreaMark(x: .value("时间", r.id), y: .value("均值", r.point.avg))
-                            .foregroundStyle(LinearGradient(colors: [.teal.opacity(0.3), .clear], startPoint: .top, endPoint: .bottom))
-                        LineMark(x: .value("时间", r.id), y: .value("均值", r.point.avg)).foregroundStyle(.teal)
+                            .foregroundStyle(Theme.fill(color))
+                        LineMark(x: .value("时间", r.id), y: .value("均值", r.point.avg)).foregroundStyle(color)
                     }
                     if let r = nearest ?? (rows.count == 1 ? rows.first : nil) {
                         RuleMark(x: .value("时间", r.id)).foregroundStyle(.secondary)
                         PointMark(x: .value("时间", r.id), y: .value("均值", r.point.avg))
                     }
-                }.chartXSelection(value: $selected).frame(height: 190)
+                }.metricAxis(formatted).chartXSelection(value: $selected).frame(height: 190)
             }.font(.caption.monospacedDigit())
         }
     }
@@ -81,5 +83,21 @@ private struct SeriesChart: View {
             Text(title).foregroundStyle(.secondary)
             Text(formatted(n)).bold()
         }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+extension View {
+    func metricAxis(_ format: @escaping (Double) -> String) -> some View {
+        chartYAxis {
+            AxisMarks(values: .automatic(desiredCount: 4)) { tick in
+                AxisGridLine(stroke: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                    .foregroundStyle(Color.secondary.opacity(0.25))
+                AxisValueLabel {
+                    if let value = tick.as(Double.self) {
+                        Text(format(value)).font(.caption2.monospacedDigit())
+                    }
+                }
+            }
+        }
     }
 }

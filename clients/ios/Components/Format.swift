@@ -11,7 +11,6 @@ enum Format {
         while speed >= 1024 && index < 4 { speed /= 1024; index += 1 }
         return number(speed) + [" B/s", " KiB/s", " MiB/s", " GiB/s", " TiB/s"][index]
     }
-    static func latency(_ ms: Int) -> Color { ms <= 0 || ms >= 300 ? .red : ms < 100 ? .green : .orange }
     static func duration(_ seconds: Int64) -> String { "\(seconds / 86400) 天 \(seconds / 3600 % 24) 小时" }
 }
 

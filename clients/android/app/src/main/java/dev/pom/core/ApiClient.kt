@@ -63,12 +63,21 @@ class ApiClient(address: String, private val token: String) {
     }
 
     private suspend inline fun <reified T> read(path: List<String>, query: Map<String, String> = emptyMap(),
-                                                verb: String = "GET"): T = withContext(Dispatchers.Default) {
-        codec.decodeFromJsonElement(call(path, verb, query = query) ?: throw IOException("缺少响应数据"))
+                                                verb: String = "GET", body: String = "{}"): T = withContext(Dispatchers.Default) {
+        codec.decodeFromJsonElement(call(path, verb, body, query) ?: throw IOException("缺少响应数据"))
     }
 
     suspend fun overview() = read<Overview>(listOf("overview"))
     suspend fun devices() = read<List<Device>>(listOf("devices"))
+    suspend fun deviceConfigs() = read<List<DeviceConfig>>(listOf("devices", "config"))
+    suspend fun createDevice(config: DeviceConfig, secret: String = "") =
+        read<DeviceConfig>(listOf("devices"), verb = "POST", body = codec.encodeToString(config.write(secret)))
+    suspend fun updateDevice(config: DeviceConfig, secret: String = "") =
+        read<DeviceConfig>(listOf("devices", config.id), verb = "PUT", body = codec.encodeToString(config.write(secret)))
+    suspend fun deleteDevice(id: String) { call(listOf("devices", id), "DELETE") }
+    suspend fun testDevice(id: String) =
+        read<DeviceTest>(listOf("devices", id, "test"), verb = "POST", body = "")
+
     suspend fun series(id: String, metric: String, range: String) = read<Series>(
         listOf("metrics", "series"), mapOf("device_id" to id, "metric" to metric, "range" to range))
     suspend fun alerts(limit: Int = 50) = read<List<Alert>>(listOf("alerts"), mapOf("limit" to limit.toString()))

@@ -6,8 +6,8 @@ export struct Badge {
   @Prop good: boolean = true
 
   build() {
-    Text(this.label).fontSize(12).fontWeight(FontWeight.Medium).padding({ horizontal: 10, vertical: 5 })
-      .borderRadius(16).backgroundColor(this.good ? '#2016BC94' : '#20EB554C')
+    Text(this.label).fontSize(12).fontWeight(FontWeight.Medium).padding({ left: 10, right: 10, top: 5, bottom: 5 })
+      .borderRadius(16).backgroundColor(this.good ? $r('app.color.selected') : $r('app.color.danger_soft'))
       .fontColor(this.good ? $r('app.color.accent') : $r('app.color.danger'))
   }
 }
@@ -37,9 +37,9 @@ export struct Choices {
     Scroll() {
       Row({ space: 7 }) {
         ForEach(this.items, (item: string) => {
-          Button(item).height(34).fontSize(14)
+          Button(item).height(34).fontSize(13).padding({ left: 14, right: 14 }).borderRadius(12)
             .fontColor(item === this.selected ? Color.White : $r('app.color.ink'))
-            .backgroundColor(item === this.selected ? '#087E75' : '#20849CB2')
+            .backgroundColor(item === this.selected ? $r('app.color.primary') : $r('app.color.surface'))
             .onClick(() => this.choose(item))
         }, (item: string) => item)
       }

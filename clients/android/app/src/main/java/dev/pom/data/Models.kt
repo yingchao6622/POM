@@ -268,3 +268,41 @@ data class Overview(
     @SerialName("allow-lan") val allowLan: Boolean? = null,
     val ipv6: Boolean? = null, val tun: Tun? = null
 )
+
+@Serializable
+data class DeviceConfig(
+    val id: String,
+    val type: String,
+    val url: String,
+    val name: String = id,
+    val username: String = "",
+    val enabled: Boolean = true,
+    @SerialName("insecure_skip_verify") val insecure: Boolean = false,
+    @SerialName("has_password") val hasPassword: Boolean = false,
+    @SerialName("has_token") val hasToken: Boolean = false,
+    @SerialName("has_api_key") val hasApiKey: Boolean = false,
+) {
+    fun write(secret: String = ""): DeviceWrite {
+        val value = secret.takeIf { it.isNotBlank() }
+        return DeviceWrite(id, type, url, name, username, enabled, insecure,
+            password = value.takeIf { type == "mikrotik" || type == "openwrt" },
+            token = value.takeIf { type == "pve" || type == "openclash" },
+            apiKey = value.takeIf { type == "truenas" })
+    }
+}
+
+@Serializable
+class DeviceWrite(
+    val id: String, val type: String, val url: String, val name: String,
+    val username: String, val enabled: Boolean,
+    @SerialName("insecure_skip_verify") val insecure: Boolean,
+    val password: String? = null, val token: String? = null,
+    @SerialName("api_key") val apiKey: String? = null,
+)
+
+@Serializable
+data class DeviceTest(
+    val online: Boolean,
+    @SerialName("latency_ms") val latencyMs: Long,
+    val error: String = "",
+)

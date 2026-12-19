@@ -151,3 +151,25 @@ struct APIClient: Sendable {
         try await send(["openclash", id, action.rawValue])
     }
 }
+
+extension APIClient {
+    func deviceConfigs() async throws -> [DeviceConfig] {
+        try await call(["devices", "config"])
+    }
+
+    func createDevice(_ draft: DeviceDraft) async throws -> DeviceConfig {
+        try await call(["devices"], "POST", draft.body())
+    }
+
+    func updateDevice(_ draft: DeviceDraft) async throws -> DeviceConfig {
+        try await call(["devices", draft.id], "PUT", draft.body())
+    }
+
+    func deleteDevice(_ id: String) async throws {
+        try await send(["devices", id], "DELETE")
+    }
+
+    func testDevice(_ id: String) async throws -> DeviceTest {
+        try await call(["devices", id, "test"], "POST")
+    }
+}

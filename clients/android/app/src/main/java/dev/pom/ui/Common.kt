@@ -1,6 +1,8 @@
 package dev.pom.ui
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -25,6 +27,17 @@ import kotlinx.coroutines.flow.filter
     }
 }
 
+@Composable private fun RowScope.Kpi(title: String, value: String, color: Color) {
+    Surface(Modifier.weight(1f), shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+        Column(Modifier.padding(14.dp)) {
+            Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(value, style = MaterialTheme.typography.headlineSmall, color = color)
+        }
+    }
+}
+
 @Composable fun OverviewScreen(data: Overview, open: (Device) -> Unit) {
     val s = data.summary
     val c = LocalConsole.current
@@ -36,33 +49,51 @@ import kotlinx.coroutines.flow.filter
     }
     Page {
         item {
-            Panel("基础设施  /  在线") {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    CircularProgressIndicator(progress = { s.devicesOnline.toFloat() / s.devicesTotal.coerceAtLeast(1) })
-                    Text("${s.devicesOnline} / ${s.devicesTotal}", style = MaterialTheme.typography.headlineMedium)
-                    Badge("${s.alertsCount} 告警", s.alertsCount == 0)
-                }
-                Text("PVE   ${s.nodesTotal} 节点   ·   ${s.vmTotal} VM   ·   ${s.lxcTotal} LXC")
-                if (data.devices.any { it.type == "truenas" }) Badge(if (s.truenasHealthy) "TrueNAS 健康" else "TrueNAS 异常", s.truenasHealthy)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Kpi("在线设备", "${s.devicesOnline} / ${s.devicesTotal}",
+                    if (s.devicesOnline == s.devicesTotal) successColor() else warningColor())
+                Kpi("活跃告警", s.alertsCount.toString(), if (s.alertsCount == 0) successColor() else MaterialTheme.colorScheme.error)
             }
         }
         item {
-            Panel("OpenClash   /   ${s.openclashMode}") {
-                Text("合计 ↓ ${rate(s.openclashDownBps)}    ↑ ${rate(s.openclashUpBps)}")
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Kpi("PVE 节点", s.nodesTotal.toString(), MaterialTheme.colorScheme.primary)
+                Kpi("VM / LXC", "${s.vmTotal} / ${s.lxcTotal}", MaterialTheme.colorScheme.tertiary)
+            }
+        }
+        if (data.devices.any { it.type == "truenas" }) item {
+            Badge(if (s.truenasHealthy) "TrueNAS 健康" else "TrueNAS 异常", s.truenasHealthy)
+        }
+        if (ids.isNotEmpty()) item {
+            Panel("OpenClash   ·   ${s.openclashMode.uppercase()}") {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    for ((label, speed, color) in listOf(
+                        Triple("↓ 总下载", s.openclashDownBps, MaterialTheme.colorScheme.primary),
+                        Triple("↑ 总上传", s.openclashUpBps, MaterialTheme.colorScheme.tertiary))) {
+                        Column(Modifier.weight(1f)) {
+                            Text("$label  ${rate(speed).substringAfter(' ')}", style = MaterialTheme.typography.labelMedium)
+                            Text(rate(speed).substringBefore(' '), color = color, style = MaterialTheme.typography.headlineMedium)
+                        }
+                    }
+                }
                 if (ids.size > 1) Choices(ids, id.orEmpty()) { id = it }
                 val series = samples
-                Chart(series.map { val v = it.value.down ?: 0.0; Point(it.ts, v, v, v) }, "B/s", series.map { it.value.up ?: 0.0 })
+                key(id) { Chart(series.map { val v = it.value.down ?: 0.0; Point(it.ts, v, v, v) }, "B/s", series.map { it.value.up ?: 0.0 }) }
             }
         }
         items(data.devices, key = { it.id }) { d ->
-            FilledTonalButton({ open(d) }, Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
-                Column(Modifier.weight(1f)) {
-                    Text(d.name)
-                    Text(d.type, style = MaterialTheme.typography.labelSmall)
-                    if (d.error.isNotBlank()) Text(d.error)
+            Surface(onClick = { open(d) }, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surfaceContainer, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text(d.name)
+                        Text(d.type, style = MaterialTheme.typography.labelSmall)
+                        if (d.error.isNotBlank()) Text(d.error)
+                    }
+                    if (d.online) Latency(d.latencyMs, zeroIsTimeout = false)
+                    Badge(if (d.online) "在线" else "离线", d.online)
                 }
-                if (d.online) Latency(d.latencyMs, zeroIsTimeout = false)
-                Badge(if (d.online) "在线" else "离线", d.online)
             }
         }
         item { AlertHistory(4, s.alertsCount) }

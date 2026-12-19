@@ -1,3 +1,4 @@
+import { DevicesPage } from './DevicesPage'
 import { common } from '@kit.AbilityKit'
 import { ApiClient } from '../core/ApiClient'
 import { Settings, SettingsStore, applyTheme } from '../core/SettingsStore'
@@ -22,12 +23,14 @@ struct Index {
   @Provide logs: LiveLog[] = []
   @Provide down: number[] = []
   @Provide up: number[] = []
+  @State managing: boolean = false
   @State selected: number = 0
   @State network: string = 'MikroTik v7'
   @State device: string = ''
   @State online: boolean = false
   @State ready: boolean = false
   @State error: string = ''
+  private deviceBack: () => void = () => {}
   private config: Settings = new Settings()
   private store: SettingsStore = new SettingsStore()
   private stream?: WsClient
@@ -38,6 +41,14 @@ struct Index {
 
   aboutToAppear(): void {
     this.init()
+  }
+
+  onBackPress(): boolean {
+    if (this.managing) {
+      this.deviceBack()
+      return true
+    }
+    return false
   }
 
   onPageHide(): void {
@@ -167,13 +178,13 @@ struct Index {
           Button('重新连接').onClick(() => { this.refresh() })
         }
         if (index === 6) {
-          SettingsPage({ initial: this.config, save: (value: Settings) => this.save(value) })
+          SettingsPage({ manage: () => { this.managing = true }, initial: this.config, save: (value: Settings) => this.save(value) })
         } else if (!this.api.base) {
           Button('配置后端').onClick(() => { this.selected = 6 })
         } else if (!this.overview) {
           Text('等待总览数据…').fontSize(14).fontColor($r('app.color.muted')).lineHeight(21)
         } else if (index === 0) {
-          OverviewPage({ jump: (v: number) => { this.selected = v } })
+          OverviewPage({ manage: () => { this.managing = true }, jump: (v: number) => { this.selected = v } })
         } else {
           if (index === 4) {
             Choices({ items: ['MikroTik v7', 'OpenWrt'], selected: this.network, choose: (v: string) => {
@@ -209,11 +220,19 @@ struct Index {
     Column() {
       Row({ space: 10 }) {
         Text('POM').fontSize(19).fontWeight(FontWeight.Bold).fontColor($r('app.color.ink'))
-        Text(' /  ' + this.tabs[this.selected]).fontSize(14).fontColor($r('app.color.muted')).lineHeight(21)
+        Text(this.managing ? ' /  设备管理' : ' /  ' + this.tabs[this.selected]).fontSize(14).fontColor($r('app.color.muted')).lineHeight(21)
         Blank()
         Badge({ label: this.online ? '实时连接' : this.api.base ? '未连接' : '未配置', good: this.online })
       }.width('100%').padding(18)
-      if (this.ready) {
+      if (this.managing) {
+        DevicesPage({ registerBack: (handler: () => void) => { this.deviceBack = handler },
+          back: () => { this.managing = false }, changed: () => {
+          this.latest.clear()
+          this.down = []
+          this.up = []
+          this.refresh()
+        } }).layoutWeight(1)
+      } else if (this.ready) {
         Tabs({ barPosition: BarPosition.End, index: this.selected }) {
           ForEach(this.tabs, (label: string, index: number) => {
             TabContent() {

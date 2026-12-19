@@ -6,6 +6,7 @@ import { message } from '../components/Format'
 
 @Component
 export struct SettingsPage {
+  manage: () => void = () => {}
   @Consume api: ApiClient
   initial: Settings = new Settings()
   save: (settings: Settings) => Promise<void> = async () => {}
@@ -66,11 +67,14 @@ export struct SettingsPage {
         Choices({ items: ['跟随系统', '浅色', '深色'], selected: this.theme, choose: (v: string) => { this.theme = v } })
         Row({ space: 10 }) {
           Button('测试连接').onClick(() => { this.run('test') })
-          Button('保存并连接').backgroundColor('#087E75').onClick(() => { this.run('save') })
+          Button('保存并连接').backgroundColor($r('app.color.primary')).onClick(() => { this.run('save') })
         }
         Text(this.status).fontSize(14).fontColor($r('app.color.muted')).lineHeight(21)
-      }.width('100%').alignItems(HorizontalAlign.Start).padding(16).borderRadius(20).backgroundColor($r('app.color.panel')).enabled(!this.busy)
+      }.width('100%').alignItems(HorizontalAlign.Start).padding(16).borderRadius(20)
+        .backgroundColor($r('app.color.panel')).border({ width: 1, color: $r('app.color.stroke') }).enabled(!this.busy)
       if (this.api.base) {
+        Button('设备管理 · 已保存服务').width('100%').backgroundColor($r('app.color.primary'))
+          .enabled(!this.busy).onClick(() => { this.manage() })
         Column({ space: 10 }) {
           Text('已保存服务 · 告警历史').fontSize(19).fontWeight(FontWeight.Bold).fontColor($r('app.color.ink'))
           Row({ space: 8 }) {
@@ -82,7 +86,8 @@ export struct SettingsPage {
             Text(a.message)
             Divider()
           })
-        }.width('100%').alignItems(HorizontalAlign.Start).padding(16).borderRadius(20).backgroundColor($r('app.color.panel'))
+        }.width('100%').alignItems(HorizontalAlign.Start).padding(16).borderRadius(20)
+          .backgroundColor($r('app.color.panel')).border({ width: 1, color: $r('app.color.stroke') })
       }
     }.width('100%')
   }

@@ -87,9 +87,33 @@ await a.config(id, 'tun', true)
 for (const op of ['reload','flush-fakeip','flush-dns']) await a.maintain(id, op)
 await a.alerts()
 await a.test()
+const config = {
+  id, name: 'Home', type: 'mikrotik', url: 'https://router', username: 'admin',
+  enabled: false, insecure_skip_verify: true
+}
+const saved = { ...config, has_password: true, has_token: false, has_api_key: false }
+body = JSON.stringify({ ok: true, data: [saved] })
+const [item] = await a.deviceConfigs()
+assert.deepEqual(item, saved)
+const draft = new M.DeviceDraft(item)
+body = JSON.stringify({ ok: true, data: saved })
+assert.deepEqual(await a.createDevice(draft, 'pass'), saved)
+assert.deepEqual(calls.at(-1)[1], { ...config, password: 'pass' })
+draft.enabled = true
+await a.updateDevice(draft, '')
+assert.deepEqual(calls.at(-1)[1], { ...config, enabled: true })
+body = '{"ok":true,"data":{}}'
+await a.deleteDevice(id)
+const offline = { online: false, latency_ms: 25, error: 'timeout' }
+body = JSON.stringify({ ok: true, data: offline })
+assert.deepEqual(await a.testDevice(id), offline)
+assert.equal(calls.at(-1)[1], null)
 const expected = Array.from(read('../../docs/architecture.md').matchAll(/^- `(\w+ \/api\/v1\/[^?`]+)/gm),
   m => m[1].replace('{device_id}',id).replace('{type}','qemu').replace('{vmid}','101').replace(/[{}]/g,''))
-assert.equal(expected.length, 29)
+for (const row of read('../../docs/architecture.md').matchAll(/^\| (\w+) \| `(\/api\/v1\/devices[^`]*)`/gm)) {
+  expected.push(row[1] + ' ' + row[2].replace('{id}', id))
+}
+assert.equal(expected.length, 34)
 assert.deepEqual(calls.map(c => c[0]), expected)
 assert.deepEqual(calls[4][1], { action: 'start' })
 assert.deepEqual(calls[8][1], { disabled: true })
@@ -97,6 +121,15 @@ assert.deepEqual(calls[12][1], { name: 'HK 01' })
 assert.deepEqual(calls[23][1], { tun: { enable: true } })
 assert.match(calls[2][2], /device_id=device&metric=cpu_pct&range=1h/)
 assert.match(calls[13][2], /timeout=5000/)
+for (const [type, key] of Object.entries({ pve: 'token', openclash: 'token', truenas: 'api_key', openwrt: 'password' })) {
+  draft.type = type
+  draft.id = 'edge 1'
+  await a.updateDevice(draft, 'new')
+  assert.deepEqual(calls.at(-1)[1], { ...config, type, id: draft.id, enabled: true, [key]: 'new' })
+  assert.match(calls.at(-1)[2], /devices\/edge%201$/)
+  await a.updateDevice(draft)
+  assert.equal(key in calls.at(-1)[1], false)
+}
 await a.select(id, 'A / B', 'node')
 assert.match(calls.at(-1)[2], /A%20%2F%20B/)
 status = 401
@@ -139,4 +172,4 @@ assert.equal(sockets.length, 2)
 ws.stop()
 sockets[1].closed()
 assert.deepEqual(events, [true, 'overview', 'traffic', 'logs', false])
-console.log('PASS · resources, syntax patterns, 29 REST routes, envelopes, disposal, WS dispatch and reconnect')
+console.log('PASS · resources, syntax patterns, 34 REST routes, envelopes, disposal, WS dispatch and reconnect')

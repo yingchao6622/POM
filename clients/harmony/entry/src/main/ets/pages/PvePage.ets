@@ -82,7 +82,8 @@ export struct PvePage {
           Text('CPU ' + n.cpu_pct.toFixed(1) + '%  ·  ' + uptime(n.uptime)).fontSize(14).fontColor($r('app.color.muted')).lineHeight(21)
           Meter({ label: '内存', used: n.mem_used, total: n.mem_total })
           Meter({ label: '磁盘', used: n.disk_used, total: n.disk_total })
-        }.width('100%').alignItems(HorizontalAlign.Start).padding(16).borderRadius(20).backgroundColor($r('app.color.panel'))
+        }.width('100%').alignItems(HorizontalAlign.Start).padding(16).borderRadius(20)
+          .backgroundColor($r('app.color.panel')).border({ width: 1, color: $r('app.color.stroke') })
       })
       History({ device: this.id, metric: this.node === '全部节点' ? 'cpu_pct' : 'pve.node.' + this.node + '.cpu_pct' })
       Choices({ items: ['全部', 'VM', 'LXC'], selected: this.filter, choose: (v: string) => { this.filter = v } })
@@ -97,7 +98,8 @@ export struct PvePage {
             confirmAction(label + ' ' + g.node + ' / ' + g.vmid + ' ' + g.name,
               () => { this.load(() => this.api.action(this.id, g, this.commands[this.actions.indexOf(label)])) })
           } })
-        }.width('100%').alignItems(HorizontalAlign.Start).padding(16).borderRadius(20).backgroundColor($r('app.color.panel'))
+        }.width('100%').alignItems(HorizontalAlign.Start).padding(16).borderRadius(20)
+          .backgroundColor($r('app.color.panel')).border({ width: 1, color: $r('app.color.stroke') })
       })
     }.width('100%').alignItems(HorizontalAlign.Start)
   }
