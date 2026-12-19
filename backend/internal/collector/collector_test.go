@@ -213,6 +213,42 @@ func TestUbusRenew(t *testing.T) {
 	}
 }
 
+func TestUbusLuciFallback(t *testing.T) {
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var q M
+		if json.NewDecoder(r.Body).Decode(&q) != nil || r.URL.Path != "/ubus" {
+			t.Error("ubus")
+			return
+		}
+		a := arr(q["params"])
+		data := M{}
+		switch str(a[1]) + "." + str(a[2]) {
+		case "session.login":
+			data["ubus_rpc_session"] = "s1"
+		case "system.board":
+			data["hostname"] = "istore"
+		case "system.info":
+			data["load"] = []int{65536, 0, 0}
+		case "network.device.status":
+			fmt.Fprint(w, `{"result":[6]}`)
+			return
+		case "luci-rpc.getNetworkDevices":
+			data["eth0"] = M{"type": "ethernet", "up": true, "stats": M{"rx_bytes": 1024, "tx_bytes": 2048}}
+		}
+		json.NewEncoder(w).Encode(M{"result": []any{0, data}})
+	}))
+	defer s.Close()
+	w := wrt{remote: newRemote(config.Device{Type: "openwrt", URL: s.URL})}
+	v, e := w.Poll(context.Background())
+	if e != nil {
+		t.Fatal(e)
+	}
+	got := v.(model.Wrt)
+	if len(got.Interfaces) != 1 || got.Interfaces[0].Name != "eth0" || got.Interfaces[0].RxBytes != 1024 {
+		t.Fatal(got)
+	}
+}
+
 func TestMihomoStreams(t *testing.T) {
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer key" {

@@ -109,7 +109,11 @@ func (w *wrt) interfaces(ctx context.Context) ([]model.Interface, error) {
 	list := []model.Interface{}
 	d, e := w.call(ctx, "network.device", "status", M{})
 	if e != nil {
-		return nil, e
+		// Fallback to luci-rpc which is normally permitted for root without extra ACL files.
+		d, e = w.call(ctx, "luci-rpc", "getNetworkDevices", M{})
+		if e != nil {
+			return nil, e
+		}
 	}
 	now := time.Now()
 	dt := now.Sub(w.at).Seconds()
@@ -117,6 +121,9 @@ func (w *wrt) interfaces(ctx context.Context) ([]model.Interface, error) {
 	for name, v := range d {
 		x := obj(v)
 		stats := obj(x["statistics"])
+		if stats == nil {
+			stats = obj(x["stats"])
+		}
 		if stats == nil {
 			continue
 		}
