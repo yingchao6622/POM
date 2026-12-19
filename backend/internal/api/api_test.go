@@ -34,7 +34,10 @@ func setup(t *testing.T) (http.Handler, *collector.Manager) {
 	a := alert.New(c.Alerting, db)
 	h := NewHub()
 	t.Cleanup(h.Close)
-	m := collector.New(c, db, a, h.Publish)
+	m, e := collector.New(c, db, a, h.Publish)
+	if e != nil {
+		t.Fatal(e)
+	}
 	return New("secret", m, db, a, h), m
 }
 
@@ -124,4 +127,110 @@ func TestStream(t *testing.T) {
 		}
 		got[v.Channel] = true
 	}
+}
+
+func TestDeviceManagement(t *testing.T) {
+	hits := make(chan string, 8)
+	stopped := make(chan struct{})
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits <- r.Header.Get("Authorization")
+		if r.URL.Path == "/block/api2/json/cluster/resources" {
+			<-r.Context().Done()
+			close(stopped)
+			return
+		}
+		if r.URL.Path != "/api2/json/cluster/resources" {
+			w.WriteHeader(503)
+			return
+		}
+		w.Write([]byte(`{"data":[]}`))
+	}))
+	defer upstream.Close()
+	c, err := config.Load(t.TempDir() + "/missing.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Interval = time.Hour
+	db, err := storage.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	a := alert.New(c.Alerting, db)
+	hub := NewHub()
+	defer hub.Close()
+	m, err := collector.New(c, db, a, hub.Publish)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); m.Run(ctx) }()
+	defer func() { cancel(); <-done }()
+	h := New("secret", m, db, a, hub)
+	const base = "/api/v1/devices"
+	request := func(method, path, body string, status int, fragment string) {
+		t.Helper()
+		r := httptest.NewRequest(method, base+path, strings.NewReader(body))
+		if status != 401 {
+			r.Header.Set("Authorization", "Bearer secret")
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		raw := w.Body.String()
+		var v model.Envelope
+		if w.Code != status || json.Unmarshal(w.Body.Bytes(), &v) != nil || v.OK != (status == 200) || !strings.Contains(raw, fragment) || strings.Contains(raw, "private") || strings.Contains(raw, `"password":`) || strings.Contains(raw, `"token":`) || strings.Contains(raw, `"api_key":`) {
+			t.Fatalf("%s %s: %d %s", method, path, w.Code, raw)
+		}
+	}
+	hit := func() {
+		t.Helper()
+		select {
+		case auth := <-hits:
+			if auth != "PVEAPIToken=private-token" {
+				t.Fatal("wrong upstream token")
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("no immediate poll")
+		}
+	}
+	request("GET", "/config", "", 401, "UNAUTHORIZED")
+	request("GET", "/config", "", 200, `"data":[]`)
+	request("POST", "", `{"id":"bad","url":"file:///etc","type":"pve"}`, 400, "BAD_REQUEST")
+	body := `{"id":"lab","type":"pve","url":"` + upstream.URL + `","token":"private-token","password":"private-pw","api_key":"private-key"}`
+	request("POST", "", body, 200, `"has_api_key":true`)
+	hit()
+	request("POST", "", body, 409, "CONFLICT")
+	update := `{"type":"pve","name":"new","url":"` + upstream.URL + `","password":"","token":""`
+	request("PUT", "/lab", update+"}", 200, `"has_password":true`)
+	hit()
+	request("GET", "/config", "", 200, `"has_token":true`)
+	ds, err := db.LoadDevices(nil)
+	if err != nil || len(ds) != 1 || ds[0].Password != "private-pw" || ds[0].APIKey != "private-key" || ds[0].Name != "new" {
+		t.Fatal("lost credentials or update", err)
+	}
+	restarted, err := collector.New(c, db, a, nil)
+	if err != nil || restarted.Demo() || len(restarted.Devices()) != 1 {
+		t.Fatal("failed startup with saved device", err)
+	}
+	request("PUT", "/lab", update+`,"enabled":false}`, 200, `"enabled":false`)
+	request("GET", "", "", 200, `"data":[]`)
+	request("POST", "/lab/test", "", 200, `"online":true`)
+	hit()
+	request("PUT", "/lab", `{"type":"pve","url":"`+upstream.URL+`/fail"}`, 200, `"enabled":false`)
+	request("POST", "/lab/test", "", 200, `"error":"device HTTP 503"`)
+	hit()
+	request("PUT", "/lab", `{"type":"pve","url":"`+upstream.URL+`/block","enabled":true}`, 200, `"enabled":true`)
+	hit()
+	request("DELETE", "/lab", "", 200, `"data":{}`)
+	select {
+	case <-stopped:
+	case <-time.After(2 * time.Second):
+		t.Fatal("delete did not cancel in-flight poll")
+	}
+	request("GET", "/config", "", 200, `"data":[]`)
+	request("POST", "/lab/test", "", 404, "NOT_FOUND")
+	request("DELETE", "/lab", "", 404, "NOT_FOUND")
+	h = New("", m, db, a, hub)
+	request("GET", "/config", "", 403, "TOKEN_REQUIRED")
 }

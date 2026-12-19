@@ -15,6 +15,7 @@ import (
 
 	"pom/internal/alert"
 	"pom/internal/collector"
+	"pom/internal/config"
 	"pom/internal/model"
 	"pom/internal/storage"
 )
@@ -58,6 +59,39 @@ func New(token string, m *collector.Manager, s *storage.Store, a *alert.Engine, 
 	mux.Handle("GET /ws/stream", h)
 	mux.HandleFunc("GET /api/v1/overview", func(w http.ResponseWriter, r *http.Request) { result(w, m.Overview(), nil) })
 	mux.HandleFunc("GET /api/v1/devices", func(w http.ResponseWriter, r *http.Request) { result(w, m.Devices(), nil) })
+	manage := func(pattern string, fn func(*http.Request) (any, error)) {
+		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+			if token == "" {
+				fail(w, 403, "TOKEN_REQUIRED", "configure api_token first")
+				return
+			}
+			data, err := fn(r)
+			switch {
+			case errors.Is(err, collector.ErrDuplicate):
+				fail(w, 409, "CONFLICT", err.Error())
+			case errors.Is(err, collector.ErrDemo):
+				fail(w, 409, "DEMO_MODE", err.Error())
+			case err != nil && !errors.Is(err, collector.ErrInvalid) && !errors.Is(err, collector.ErrMissing):
+				fail(w, 500, "STORAGE", "device operation failed")
+			default:
+				result(w, data, err)
+			}
+		})
+	}
+	manage("GET /api/v1/devices/config", func(*http.Request) (any, error) { return m.ListDevicesConfig(), nil })
+	save := func(r *http.Request) (any, error) {
+		var d config.Device
+		dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 65536))
+		dec.DisallowUnknownFields()
+		if dec.Decode(&d) != nil || dec.Decode(new(any)) != io.EOF {
+			return nil, collector.ErrInvalid
+		}
+		return m.UpsertDevice(r.PathValue("id"), d)
+	}
+	manage("POST /api/v1/devices", save)
+	manage("PUT /api/v1/devices/{id}", save)
+	manage("DELETE /api/v1/devices/{id}", func(r *http.Request) (any, error) { return nil, m.DeleteDevice(r.PathValue("id")) })
+	manage("POST /api/v1/devices/{id}/test", func(r *http.Request) (any, error) { return m.TestDevice(r.Context(), r.PathValue("id")) })
 	mux.HandleFunc("GET /api/v1/metrics/series", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		if q.Get("device_id") == "" || q.Get("metric") == "" {

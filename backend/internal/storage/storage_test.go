@@ -59,3 +59,31 @@ func TestSeries(t *testing.T) {
 		}
 	}
 }
+
+func TestSeedDevices(t *testing.T) {
+	db, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	seed := []config.Device{{ID: "lab", Name: "lab", Type: "pve", URL: "https://lab", Token: "initial"}}
+	ds, err := db.LoadDevices(seed)
+	if err != nil || len(ds) != 1 || !ds[0].IsEnabled() {
+		t.Fatal(err)
+	}
+	ds[0].Token = "changed"
+	if err = db.SaveDevice(ds[0]); err != nil {
+		t.Fatal(err)
+	}
+	ds, err = db.LoadDevices(seed)
+	if err != nil || len(ds) != 1 || ds[0].Token != "changed" {
+		t.Fatal("seed overwrote database", err)
+	}
+	if err = db.DeleteDevice("lab"); err != nil {
+		t.Fatal(err)
+	}
+	ds, err = db.LoadDevices(seed)
+	if err != nil || len(ds) != 0 {
+		t.Fatal("deleted device reimported", err)
+	}
+}

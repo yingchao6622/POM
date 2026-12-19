@@ -18,7 +18,7 @@
 
 ## 2. 统一鉴权
 
-- 后端配置项 `server.api_token`（若为空则关闭鉴权；若非空则所有 `/api/v1/*` 与 `/ws/*` 请求需校验）。
+- 后端配置项 `server.api_token`（若为空则禁用设备管理接口，其他接口关闭鉴权；若非空则所有 `/api/v1/*` 与 `/ws/*` 请求需校验）。
 - REST：`Authorization: Bearer <api_token>`
 - WebSocket：`Authorization: Bearer <api_token>` 或查询参数 `?token=<api_token>`
 - `GET /healthz` 无需鉴权。
@@ -38,8 +38,46 @@
 - `GET /api/v1/overview`
   - 返回汇总摘要：`summary`（设备在线数、总节点数、总 VM/LXC、告警数、OpenClash 当前速率/模式、TrueNAS 池健康状态）、`devices`（所有设备基础状态卡片列表）。
 - `GET /api/v1/devices`
-  - 返回已配置的设备列表及在线状态：`[{ id, name, type, online, last_seen, latency_ms, error }]`。
+  - 返回已启用的设备列表及在线状态：`[{ id, name, type, online, last_seen, latency_ms, error }]`。
   - `type` 枚举：`pve` | `truenas` | `mikrotik` | `openwrt` | `openclash`
+
+<a id="device-config"></a>
+
+### 3.1.1 设备配置与热重载
+
+五个接口都需要 Bearer 令牌。下表为 HTTP 200 响应的 `data`。配置对象只含 `id`、`name`、`type`、`url`、`username`、`insecure_skip_verify`、`enabled` 及三个布尔标识 `has_password`、`has_token`、`has_api_key`。
+
+| 方法 | 路径 | 行为和返回值 |
+| --- | --- | --- |
+| GET | `/api/v1/devices/config` | 脱敏配置数组，包含停用设备，排除模拟设备 |
+| POST | `/api/v1/devices` | 新建设备，返回脱敏配置，启用时立即开始采集 |
+| PUT | `/api/v1/devices/{id}` | 替换配置，停止旧任务，按新配置启动，返回脱敏配置 |
+| DELETE | `/api/v1/devices/{id}` | 停止采集并删除配置，返回 `{}`，历史指标与告警保留 |
+| POST | `/api/v1/devices/{id}/test` | 无需请求体，使用已保存凭据独立试采一次，返回 `{"online":true,"latency_ms":18,"error":""}` |
+
+1. 新建请求示例如下。必填 `id`、`type`、`url`。ID 唯一且为单个路径段。类型同上，URL 使用 HTTP(S) 服务根地址，不带账号密码、查询串或片段。默认 `name=id`、`username=""`、`insecure_skip_verify=false`、`enabled=true`。按设备类型填写 `password`、`token` 或 `api_key`。
+2. PUT 必填 `type` 和 `url`。请求体可省略 ID，提供时须与路径一致。三个密钥字段省略或传空字符串时分别沿用旧值，省略 `enabled` 沿用旧状态。其他省略字段恢复默认值。不要回传只读的 `has_*` 字段。
+3. 停用设备不参加周期采集，仍可测试连接。测试最长 25 秒，不写指标或触发告警。上游失败仍返回 HTTP 200，`online=false` 且 `error` 包含原因。
+4. 请求无效返回 400，令牌错误或缺失返回 401，服务未配置令牌返回 403，设备不存在返回 404，ID 重复或显式 Demo 下尝试保存返回 409，存储失败返回 500。
+
+```json
+{"id":"edge","name":"主路由","type":"mikrotik","url":"https://router.example.net","username":"pom","password":"replace-me","enabled":true}
+```
+
+#### Arcane 部署与数据来源
+
+将 [Compose 模板](../backend/docker-compose.yml) 和以下 `.env` 放入 Arcane 项目，替换令牌后部署。无需挂载 YAML。容器使用命名卷 `pom_data:/srv/data`，重新部署时保留该卷。凭据以明文存储在 SQLite 中，须限制数据库与备份访问权限。
+
+```dotenv
+POM_API_TOKEN=替换为随机长令牌
+POM_DEMO=false
+POM_DB_PATH=/srv/data/pom.db
+POM_LISTEN=:8080
+POM_INTERVAL=10s
+TZ=Asia/Shanghai
+```
+
+真机模式下，YAML 或 `POM_DEVICES` 仅用于导入新 ID。SQLite 保存后续变更，已删除的 ID 不自动重新导入。无 YAML、无初始设备且未指定 `POM_DEMO` 时优先使用数据库设备，空库进入自动 Demo，首次新增设备即切换为真机。显式 `POM_DEMO=true` 只运行模拟设备。
 
 ### 3.2 历史时序统计
 - `GET /api/v1/metrics/series?device_id=<id>&metric=<name>&range=<1h|24h|7d|30d|1y>`

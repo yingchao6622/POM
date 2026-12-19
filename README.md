@@ -23,20 +23,23 @@
 - **长期历史统计**：`1h / 24h / 7d / 30d / 1y` 五档查询（avg/min/max）
 - **告警推送**：支持 Bark、ntfy、Telegram、Generic Webhook
 
-## 快速启动后端（Docker）
+## 快速启动后端（Docker / Arcane）
 
-无需克隆仓库或本地编译，直接拉取 GHCR 多架构镜像（`linux/amd64` / `linux/arm64`）：
+无需 `config.yaml`，直接把 [`backend/docker-compose.yml`](backend/docker-compose.yml) 和下面的 `.env` 贴进 **Arcane**（或任意 Docker Compose 环境）即可启动：
 
-```bash
-mkdir -p pom/data && cd pom
-curl -fsSL https://raw.githubusercontent.com/yingchao6622/POM/main/backend/docker-compose.yml -o docker-compose.yml
-curl -fsSL https://raw.githubusercontent.com/yingchao6622/POM/main/backend/config.example.yaml -o config.yaml
-# 按需修改 config.yaml，生产环境请关闭 demo 并配置 server.api_token
-sudo chown -R 10001:10001 data
-docker compose up -d
+```dotenv
+POM_DEMO=false
+POM_API_TOKEN=请替换为随机长令牌   # 可用 openssl rand -hex 32 生成
+POM_DB_PATH=/srv/data/pom.db
+POM_LISTEN=:8080
+POM_INTERVAL=10s
+TZ=Asia/Shanghai
 ```
 
-如需本地自建，把 `docker-compose.yml` 中的 `image:` 替换为 `build: .` 后执行 `docker compose up -d --build`。
+- 使用命名卷 `pom_data:/srv/data` 持久化 SQLite，首次创建自动继承 `10001:10001` 属主，无需手工 `chown`。
+- 设备配置通过 API 动态增删改并热重载（详见 [`backend/README.md`](backend/README.md) 与 [`docs/architecture.md`](docs/architecture.md)）。
+- 如需先体验演示数据，将 `POM_DEMO` 改为 `true`。
+- 如需本地自建，在 `docker-compose.yml` 中将 `image:` 替换为 `build: .` 后执行 `docker compose up -d --build`。
 
 默认开启 `demo: true`，启动后可访问：
 - 健康检查：`http://localhost:8080/healthz`

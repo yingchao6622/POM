@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -11,9 +13,30 @@ import (
 )
 
 type Device struct {
-	ID, Name, Type, URL, Username, Password, Token string
-	APIKey                                         string `yaml:"api_key"`
-	Insecure                                       bool   `yaml:"insecure_skip_verify"`
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Type     string `json:"type"`
+	URL      string `json:"url"`
+	Username string `json:"username"`
+	Password string `json:"password"`
+	Token    string `json:"token"`
+	APIKey   string `yaml:"api_key" json:"api_key"`
+	Insecure bool   `yaml:"insecure_skip_verify" json:"insecure_skip_verify"`
+	Enabled  *bool  `json:"enabled"`
+}
+
+func (d Device) IsEnabled() bool { return d.Enabled == nil || *d.Enabled }
+
+var variable = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)(:-([^}]*))?\}`)
+
+func expand(s string) string {
+	return variable.ReplaceAllStringFunc(s, func(match string) string {
+		parts := variable.FindStringSubmatch(match)
+		if value := os.Getenv(parts[1]); value != "" {
+			return value
+		}
+		return parts[3]
+	})
 }
 
 type Retention struct{ Raw, Five, Hour time.Duration }
@@ -30,8 +53,9 @@ type Alerting struct {
 }
 
 type Config struct {
-	Demo   bool
-	Server struct {
+	AutoDemo bool `yaml:"-"`
+	Demo     bool
+	Server   struct {
 		Listen, Database string
 		Token            string `yaml:"api_token"`
 	}
@@ -49,22 +73,42 @@ func Load(path string) (Config, error) {
 	}
 	c.Server.Listen = ":8080"
 	c.Server.Database = "data/pom.db"
-	f, e := os.Open(path)
-	if e != nil {
-		return c, e
-	}
-	defer f.Close()
-	dec := yaml.NewDecoder(f)
-	dec.KnownFields(true)
-	if e = dec.Decode(&c); e != nil {
-		return c, e
+	data, e := os.ReadFile(path)
+	missing := os.IsNotExist(e)
+	if !missing {
+		if e != nil {
+			return c, e
+		}
+		dec := yaml.NewDecoder(strings.NewReader(expand(string(data))))
+		dec.KnownFields(true)
+		if e = dec.Decode(&c); e != nil {
+			return c, e
+		}
 	}
 	for key, v := range map[string]*string{"LISTEN": &c.Server.Listen, "API_TOKEN": &c.Server.Token, "DATABASE": &c.Server.Database} {
 		if s, ok := os.LookupEnv("POM_" + key); ok {
 			*v = s
 		}
 	}
-	for key, v := range map[string]any{"DEMO": &c.Demo, "INTERVAL": &c.Interval, "DEVICES": &c.Devices, "RETENTION": &c.Retention, "ALERTING": &c.Alerting} {
+	if _, set := os.LookupEnv("POM_LISTEN"); missing && !set && c.Server.Token == "" {
+		c.Server.Listen = "127.0.0.1:8080"
+	}
+	if v, ok := os.LookupEnv("POM_DB_PATH"); ok {
+		c.Server.Database = v
+	}
+	if v, ok := os.LookupEnv("POM_DEMO"); ok {
+		c.Demo, e = strconv.ParseBool(v)
+		if e != nil {
+			return c, fmt.Errorf("invalid POM_DEMO: %w", e)
+		}
+	}
+	if v, ok := os.LookupEnv("POM_INTERVAL"); ok {
+		c.Interval, e = time.ParseDuration(v)
+		if e != nil {
+			return c, fmt.Errorf("invalid POM_INTERVAL: %w", e)
+		}
+	}
+	for key, v := range map[string]any{"DEVICES": &c.Devices, "RETENTION": &c.Retention, "ALERTING": &c.Alerting} {
 		if s, ok := os.LookupEnv("POM_" + key); ok {
 			if e = yaml.Unmarshal([]byte(s), v); e != nil {
 				return c, e
@@ -73,6 +117,10 @@ func Load(path string) (Config, error) {
 	}
 	if c.Interval <= 0 || c.Retention.Raw <= 0 || c.Retention.Five <= 0 || c.Retention.Hour <= 0 || c.Alerting.Cooldown < 0 || c.Server.Listen == "" || c.Server.Database == "" {
 		return c, fmt.Errorf("invalid server or durations")
+	}
+	if _, set := os.LookupEnv("POM_DEMO"); missing && !set && len(c.Devices) == 0 {
+		c.AutoDemo = true
+		c.Demo = true
 	}
 	if c.Demo {
 		c.Devices = nil
@@ -84,20 +132,28 @@ func Load(path string) (Config, error) {
 	seen := map[string]bool{}
 	for i := range c.Devices {
 		d := &c.Devices[i]
-		u, err := url.Parse(d.URL)
-		badID := seen[d.ID] || strings.ContainsAny(d.ID, "/ ") || d.ID == "" || d.ID == "." || d.ID == ".."
-		if badID || err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-			return c, fmt.Errorf("invalid device #%d URL or ID", i)
+		if seen[d.ID] || d.Validate() != nil {
+			return c, fmt.Errorf("invalid or duplicate device #%d", i)
 		}
 		seen[d.ID] = true
-		if d.Name == "" {
-			d.Name = d.ID
-		}
-		switch d.Type {
-		case "pve", "truenas", "mikrotik", "openwrt", "openclash":
-		default:
-			return c, fmt.Errorf("unknown device type %q", d.Type)
-		}
 	}
 	return c, nil
+}
+
+func (d *Device) Validate() error {
+	u, err := url.Parse(d.URL)
+	badID := strings.ContainsAny(d.ID, "/ \\#?\t\r\n") || d.ID == "" || d.ID == "." || d.ID == ".."
+	if badID || err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return fmt.Errorf("invalid URL or ID")
+	}
+
+	if d.Name == "" {
+		d.Name = d.ID
+	}
+	switch d.Type {
+	case "pve", "truenas", "mikrotik", "openwrt", "openclash":
+	default:
+		return fmt.Errorf("unknown device type %q", d.Type)
+	}
+	return nil
 }

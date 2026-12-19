@@ -46,7 +46,10 @@ func run() error {
 	defer stop()
 	a := alert.New(c.Alerting, db)
 	h := api.NewHub()
-	m := collector.New(c, db, a, h.Publish)
+	m, e := collector.New(c, db, a, h.Publish)
+	if e != nil {
+		return e
+	}
 	srv := http.Server{
 		Handler:           api.New(c.Server.Token, m, db, a, h),
 		ReadHeaderTimeout: 5 * time.Second,
@@ -62,7 +65,7 @@ func run() error {
 	}
 	done := make(chan error, 1)
 	go func() { done <- srv.Serve(ln) }()
-	log.Printf("POM listening on %s demo=%t auth=%t", ln.Addr(), c.Demo, c.Server.Token != "")
+	log.Printf("POM listening on %s demo=%t auth=%t", ln.Addr(), m.Demo(), c.Server.Token != "")
 	select {
 	case <-ctx.Done():
 	case e = <-done:

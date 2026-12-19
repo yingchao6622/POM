@@ -50,6 +50,7 @@ func (n *nas) connect(ctx context.Context) *rpc {
 		if e != nil {
 			continue
 		}
+		context.AfterFunc(ctx, func() { c.Close() })
 		c.SetReadDeadline(time.Now().Add(3 * time.Second))
 		c.SetWriteDeadline(time.Now().Add(10 * time.Second))
 		r := &rpc{conn: c}

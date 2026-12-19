@@ -164,3 +164,9 @@ func (a *Engine) send(ctx context.Context, v model.Alert) error {
 	}
 	return errors.Join(errs...)
 }
+
+func (a *Engine) Forget(id string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	delete(a.active, id)
+}

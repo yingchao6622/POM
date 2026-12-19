@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"sync"
 	"time"
 
@@ -15,6 +16,9 @@ import (
 )
 
 type entry struct {
+	cancel   context.CancelFunc
+	wg       sync.WaitGroup
+	retired  bool
 	op       sync.Mutex
 	mu       sync.RWMutex
 	adapter  Adapter
@@ -24,6 +28,8 @@ type entry struct {
 }
 
 type Manager struct {
+	mu      sync.RWMutex
+	ctx     context.Context
 	entries map[string]*entry
 	cfg     config.Config
 	db      *storage.Store
@@ -31,79 +37,147 @@ type Manager struct {
 	publish func(model.Event)
 }
 
-func New(c config.Config, s *storage.Store, a *alert.Engine, publish func(model.Event)) *Manager {
-	m := &Manager{cfg: c, db: s, alerts: a, entries: map[string]*entry{}, publish: publish}
-	for _, d := range c.Devices {
-		var ad Adapter
-		if c.Demo {
-			ad = newDemo(d.Type)
-		} else {
-			r := newRemote(d)
-			switch d.Type {
-			case "pve":
-				ad = &pve{r}
-			case "truenas":
-				ad = &nas{r}
-			case "mikrotik":
-				ad = &mikrotik{remote: r}
-			case "openwrt":
-				ad = &wrt{remote: r}
-			case "openclash":
-				ad = &clash{remote: r}
-			}
+func New(c config.Config, s *storage.Store, a *alert.Engine, publish func(model.Event)) (*Manager, error) {
+	if !c.Demo || c.AutoDemo {
+		seed := c.Devices
+		if c.AutoDemo {
+			seed = nil
 		}
-		en := &entry{adapter: ad, device: model.Device{ID: d.ID, Name: d.Name, Type: d.Type}, refresh: make(chan struct{}, 1)}
-		m.entries[d.ID] = en
-		if c.Demo {
-			m.poll(context.Background(), en)
+		devices, err := s.LoadDevices(seed)
+		if err != nil {
+			return nil, err
+		}
+		if len(devices) > 0 || !c.Demo {
+			c.Demo = false
+			c.Devices = devices
 		}
 	}
-	return m
+	m := &Manager{cfg: c, db: s, alerts: a, entries: map[string]*entry{}, publish: publish}
+	for _, d := range c.Devices {
+		m.install(d)
+	}
+	return m, nil
+}
+
+func (m *Manager) Demo() bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.cfg.Demo
+}
+
+func makeEntry(d config.Device, simulated bool) *entry {
+	var ad Adapter
+	if simulated {
+		ad = newDemo(d.Type)
+	} else {
+		r := newRemote(d)
+		switch d.Type {
+		case "pve":
+			ad = &pve{r}
+		case "truenas":
+			ad = &nas{r}
+		case "mikrotik":
+			ad = &mikrotik{remote: r}
+		case "openwrt":
+			ad = &wrt{remote: r}
+		case "openclash":
+			ad = &clash{remote: r}
+		}
+	}
+	return &entry{
+		adapter: ad,
+		device:  model.Device{ID: d.ID, Name: d.Name, Type: d.Type},
+		refresh: make(chan struct{}, 1),
+	}
+}
+
+func (m *Manager) install(d config.Device) {
+	if !d.IsEnabled() {
+		return
+	}
+	en := makeEntry(d, m.cfg.Demo)
+	m.entries[d.ID] = en
+	if m.cfg.Demo {
+		m.poll(context.Background(), en)
+	}
+	if m.ctx != nil {
+		m.start(d.ID, en)
+	}
+}
+
+func (m *Manager) remove(id string) {
+	en := m.entries[id]
+	if en == nil {
+		return
+	}
+	if en.cancel != nil {
+		en.cancel()
+		en.wg.Wait()
+	}
+	en.op.Lock()
+	en.retired = true
+	en.op.Unlock()
+	delete(m.entries, id)
+	m.alerts.Forget(id)
+}
+
+func (m *Manager) start(id string, en *entry) {
+	ctx, cancel := context.WithCancel(m.ctx)
+	en.cancel = cancel
+	if c, ok := en.adapter.(*clash); ok {
+		for _, ch := range []string{"traffic", "logs"} {
+			en.wg.Add(1)
+			go func() { defer en.wg.Done(); c.stream(ctx, ch, func(v M) { m.event("logs", id, v) }) }()
+		}
+	}
+	en.wg.Add(1)
+	go func() {
+		defer en.wg.Done()
+		tick := time.NewTicker(m.cfg.Interval)
+		defer tick.Stop()
+		var fast <-chan time.Time
+		if _, ok := en.adapter.(networkAdapter); ok && m.cfg.Interval > time.Second {
+			t := time.NewTicker(time.Second)
+			defer t.Stop()
+			fast = t.C
+		}
+		if _, simulated := en.adapter.(*demo); !simulated {
+			m.poll(ctx, en)
+		}
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-fast:
+				en.sampleNetwork(ctx)
+				continue
+			case <-tick.C:
+			case <-en.refresh:
+			}
+			m.poll(ctx, en)
+		}
+	}()
+
 }
 
 func (m *Manager) Run(ctx context.Context) {
-	var wg sync.WaitGroup
+	m.mu.Lock()
+	m.ctx = ctx
 	for id, en := range m.entries {
-		if c, ok := en.adapter.(*clash); ok {
-			for _, ch := range []string{"traffic", "logs"} {
-				wg.Add(1)
-				go func() { defer wg.Done(); c.stream(ctx, ch, func(v M) { m.event("logs", id, v) }) }()
-			}
-		}
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			tick := time.NewTicker(m.cfg.Interval)
-			defer tick.Stop()
-			var fast <-chan time.Time
-			if _, ok := en.adapter.(networkAdapter); ok && m.cfg.Interval > time.Second {
-				t := time.NewTicker(time.Second)
-				defer t.Stop()
-				fast = t.C
-			}
-			if !m.cfg.Demo {
-				m.poll(ctx, en)
-			}
-			for {
-				select {
-				case <-ctx.Done():
-					return
-				case <-fast:
-					en.sampleNetwork(ctx)
-					continue
-				case <-tick.C:
-				case <-en.refresh:
-				}
-				m.poll(ctx, en)
-			}
-		}()
+		m.start(id, en)
 	}
+	m.mu.Unlock()
 	t := time.NewTicker(time.Second)
 	defer t.Stop()
 	for i := 1; ; i++ {
 		select {
 		case <-ctx.Done():
-			wg.Wait()
+			m.mu.Lock()
+			m.ctx = nil
+			for _, en := range m.entries {
+				en.wg.Wait()
+			}
+			m.mu.Unlock()
 			return
 		case <-t.C:
 			m.traffic(i)
@@ -121,6 +195,8 @@ func (m *Manager) event(ch, id string, v any) {
 }
 
 func (m *Manager) traffic(i int) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 	for id, en := range m.entries {
 		if d, ok := en.adapter.(*demo); ok {
 			en.op.Lock()
@@ -198,9 +274,18 @@ func (m *Manager) poll(parent context.Context, en *entry) {
 }
 
 func (m *Manager) Devices() []model.Device {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.devices()
+}
+
+func (m *Manager) devices() []model.Device {
 	out := []model.Device{}
 	for _, d := range m.cfg.Devices {
 		en := m.entries[d.ID]
+		if en == nil {
+			continue
+		}
 		en.mu.RLock()
 		out = append(out, en.device)
 		en.mu.RUnlock()
@@ -209,7 +294,9 @@ func (m *Manager) Devices() []model.Device {
 }
 
 func (m *Manager) Overview() M {
-	devices := m.Devices()
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	devices := m.devices()
 	online, nodes, vms, lxc := 0, 0, 0, 0
 	var up, down float64
 	mode := ""
@@ -265,7 +352,9 @@ func (m *Manager) Overview() M {
 }
 
 func (m *Manager) Execute(ctx context.Context, id, kind string, q Command) (any, error) {
+	m.mu.RLock()
 	en := m.entries[id]
+	m.mu.RUnlock()
 	if en == nil || en.device.Type != kind {
 		return nil, ErrMissing
 	}
@@ -279,12 +368,15 @@ func (m *Manager) Execute(ctx context.Context, id, kind string, q Command) (any,
 	}
 	en.op.Lock()
 	defer en.op.Unlock()
+	if en.retired {
+		return nil, ErrMissing
+	}
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
 	v, e := en.adapter.Do(ctx, q)
 	if e == nil {
-		if m.cfg.Demo {
+		if _, simulated := en.adapter.(*demo); simulated {
 			x, _ := en.adapter.Poll(ctx)
 			if q.Op == "dismiss" {
 				vals, n := metrics(x)
@@ -338,4 +430,125 @@ func (en *entry) sampleNetwork(parent context.Context) {
 		v.Interfaces = list
 		en.snapshot = v
 	}
+}
+
+var ErrDuplicate = errors.New("device already exists")
+var ErrDemo = errors.New("set POM_DEMO=false to manage devices")
+
+func publicDevice(d config.Device) M {
+	return M{"id": d.ID, "name": d.Name, "type": d.Type, "url": d.URL, "username": d.Username,
+		"enabled": d.IsEnabled(), "insecure_skip_verify": d.Insecure,
+		"has_password": d.Password != "", "has_token": d.Token != "", "has_api_key": d.APIKey != ""}
+}
+
+func (m *Manager) ListDevicesConfig() []M {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := []M{}
+	if !m.cfg.Demo {
+		for _, d := range m.cfg.Devices {
+			out = append(out, publicDevice(d))
+		}
+	}
+	return out
+}
+
+func (m *Manager) index(id string) int {
+	if m.cfg.Demo {
+		return -1
+	}
+	return slices.IndexFunc(m.cfg.Devices, func(d config.Device) bool { return d.ID == id })
+}
+
+// An empty path ID creates a device. Updates retain all omitted credentials.
+func (m *Manager) UpsertDevice(id string, d config.Device) (M, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.cfg.Demo && !m.cfg.AutoDemo {
+		return nil, ErrDemo
+	}
+	i := m.index(id)
+	if id == "" {
+		if m.index(d.ID) >= 0 {
+			return nil, ErrDuplicate
+		}
+	} else {
+		if i < 0 {
+			return nil, ErrMissing
+		}
+		if d.ID != "" && d.ID != id {
+			return nil, ErrInvalid
+		}
+		d.ID = id
+		old := m.cfg.Devices[i]
+		if d.Password == "" {
+			d.Password = old.Password
+		}
+		if d.Token == "" {
+			d.Token = old.Token
+		}
+		if d.APIKey == "" {
+			d.APIKey = old.APIKey
+		}
+		if d.Enabled == nil {
+			d.Enabled = old.Enabled
+		}
+	}
+	if d.Validate() != nil {
+		return nil, ErrInvalid
+	}
+	if err := m.db.SaveDevice(d); err != nil {
+		return nil, err
+	}
+	if m.cfg.Demo {
+		for key := range m.entries {
+			m.remove(key)
+		}
+		m.cfg.Devices = nil
+		m.cfg.Demo = false
+		log.Print("first device added, demo=false")
+	}
+	if i >= 0 {
+		m.remove(id)
+		m.cfg.Devices[i] = d
+	} else {
+		m.cfg.Devices = append(m.cfg.Devices, d)
+	}
+	m.install(d)
+	return publicDevice(d), nil
+}
+
+func (m *Manager) DeleteDevice(id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	i := m.index(id)
+	if i < 0 {
+		return ErrMissing
+	}
+	if err := m.db.DeleteDevice(id); err != nil {
+		return err
+	}
+	m.remove(id)
+	m.cfg.Devices = slices.Delete(m.cfg.Devices, i, i+1)
+	return nil
+}
+
+func (m *Manager) TestDevice(parent context.Context, id string) (M, error) {
+	m.mu.RLock()
+	i := m.index(id)
+	if i < 0 {
+		m.mu.RUnlock()
+		return nil, ErrMissing
+	}
+	d := m.cfg.Devices[i]
+	m.mu.RUnlock()
+	ctx, cancel := context.WithTimeout(parent, 25*time.Second)
+	defer cancel()
+	start := time.Now()
+	_, err := makeEntry(d, false).adapter.Poll(ctx)
+	message := ""
+	if err != nil {
+		message = err.Error()
+	}
+	return M{"online": err == nil, "latency_ms": time.Since(start).Milliseconds(), "error": message}, nil
 }
