@@ -1,0 +1,120 @@
+# POM 架构与接口契约
+
+> **POM** — 统一监控与控制 **PVE（多节点）+ OpenWrt（含 OpenClash/Mihomo）+ MikroTik（RouterOS v7）+ TrueNAS（SCALE）** 的轻量自建后端与跨端 Flutter 客户端（iOS / Android / HarmonyOS NEXT）。
+
+## 1. 总体架构
+
+- **`backend/`**：Go 聚合后端，Docker 部署，单二进制 + SQLite（WAL 模式，自动降采样）。
+  - 统一轮询与采集五类适配器：`pve`、`truenas`、`mikrotik`、`openwrt`、`openclash`。
+  - 持久化历史时序指标：
+    - `raw`（默认 10s 采样）：保留 24h
+    - `5m` 聚合（avg/min/max）：保留 30d
+    - `1h` 聚合（avg/min/max）：保留 365d
+  - 内置告警引擎：离线检测、CPU/内存/磁盘阈值、ZFS 池降级、TrueNAS 告警转发；推送支持 **Bark / ntfy / Telegram / Generic Webhook**。
+  - 提供 **Mock / Demo 模式**（`demo: true`），无需真实设备即可输出逼真的数据与控制响应，便于前后端联调。
+- **`app/`**：Flutter 客户端，严格遵循 **纯 Dart / 零重原生插件依赖** 原则，便于同一套代码构建 **iOS / Android / HarmonyOS NEXT (`flutter_flutter`)**。
+  - 图表使用纯 Dart `CustomPainter` 绘制。
+  - 网络层使用标准 `dart:io` `HttpClient` / `WebSocket`（不依赖重原生插件）。
+
+## 2. 统一鉴权
+
+- 后端配置项 `server.api_token`（若为空则关闭鉴权；若非空则所有 `/api/v1/*` 与 `/ws/*` 请求需校验）。
+- REST：`Authorization: Bearer <api_token>`
+- WebSocket：`Authorization: Bearer <api_token>` 或查询参数 `?token=<api_token>`
+- `GET /healthz` 无需鉴权。
+
+## 3. REST API 契约（前缀 `/api/v1`）
+
+所有响应统一 JSON：
+```json
+{ "ok": true, "data": { ... }, "timestamp": "2026-12-19T12:00:00Z" }
+```
+错误响应：
+```json
+{ "ok": false, "error": { "code": "NOT_FOUND", "message": "..." }, "timestamp": "2026-12-19T12:00:00Z" }
+```
+
+### 3.1 总览与状态
+- `GET /api/v1/overview`
+  - 返回汇总摘要：`summary`（设备在线数、总节点数、总 VM/LXC、告警数、OpenClash 当前速率/模式、TrueNAS 池健康状态）、`devices`（所有设备基础状态卡片列表）。
+- `GET /api/v1/devices`
+  - 返回已配置的设备列表及在线状态：`[{ id, name, type, online, last_seen, latency_ms, error }]`。
+  - `type` 枚举：`pve` | `truenas` | `mikrotik` | `openwrt` | `openclash`
+
+### 3.2 历史时序统计
+- `GET /api/v1/metrics/series?device_id=<id>&metric=<name>&range=<1h|24h|7d|30d|1y>`
+  - 返回：`{ device_id, metric, range, resolution, unit, points: [{ ts, avg, min, max }] }`
+  - 常用 `metric` 命名：
+    - 通用：`cpu_pct`, `mem_pct`, `mem_used_bytes`, `mem_total_bytes`, `load_1m`, `uptime_sec`, `temp_c`, `net_rx_bps`, `net_tx_bps`
+    - PVE 节点：`pve.node.<node>.cpu_pct`, `pve.node.<node>.mem_pct`
+    - TrueNAS 池：`truenas.pool.<pool>.used_pct`
+    - MikroTik 接口：`mikrotik.iface.<name>.rx_bps`, `mikrotik.iface.<name>.tx_bps`
+    - OpenClash：`openclash.up_bps`, `openclash.down_bps`, `openclash.connections`
+
+### 3.3 PVE（多节点 + VM/LXC 控制）
+- `GET /api/v1/pve/{device_id}/cluster`
+  - 返回：`{ nodes: [...], resources: [...], storages: [...] }`
+  - `node`：`{ name, status, cpu_pct, mem_used, mem_total, disk_used, disk_total, uptime, load_avg }`
+  - `resource`：`{ vmid, name, type ("qemu"|"lxc"), node, status, cpu_pct, mem_used, mem_total, net_in, net_out, disk_read, disk_write, uptime }`
+- `POST /api/v1/pve/{device_id}/nodes/{node}/{type}/{vmid}/action`
+  - Body：`{ "action": "start|stop|shutdown|reboot|suspend|resume" }`
+
+### 3.4 TrueNAS SCALE
+- `GET /api/v1/truenas/{device_id}/status`
+  - 返回：`{ hostname, version, uptime_sec, cpu_pct, mem_used, mem_total, pools: [...], disks: [...], alerts: [...] }`
+  - `pool`：`{ name, status, healthy, used_bytes, total_bytes, used_pct }`
+  - `disk`：`{ name, model, serial, size_bytes, temp_c, smart_status }`
+  - `alert`：`{ uuid, level, formatted, datetime, dismissed }`
+- `POST /api/v1/truenas/{device_id}/alerts/{uuid}/dismiss`
+
+### 3.5 MikroTik（RouterOS v7 REST）
+- `GET /api/v1/mikrotik/{device_id}/status`
+  - 返回：`{ identity, board_name, version, uptime, cpu_load, mem_used, mem_total, temp_c, interfaces: [...], dhcp_leases: [...] }`
+  - `interface`：`{ name, type, running, disabled, rx_bps, tx_bps, rx_bytes, tx_bytes, link_downs }`
+- `POST /api/v1/mikrotik/{device_id}/interfaces/{name}/toggle`
+  - Body：`{ "disabled": true }`
+
+### 3.6 OpenWrt（`ubus`）
+- `GET /api/v1/openwrt/{device_id}/status`
+  - 返回：`{ hostname, model, release, uptime_sec, load: [1,5,15], mem_used, mem_total, temp_c, interfaces: [...] }`
+
+### 3.7 OpenClash / Mihomo 控制面板（参考 yacd / metacubexd / zashboard）
+- `GET /api/v1/openclash/{device_id}/status`
+  - 返回：`{ version, mode, allow_lan, log_level, ipv6, tun_enabled, memory_bytes, up_bps, down_bps, connections_count, upload_total, download_total }`
+- `GET /api/v1/openclash/{device_id}/proxies`
+  - 返回代理与策略组字典（对齐 Mihomo `/proxies` 结构）
+- `PUT /api/v1/openclash/{device_id}/proxies/{group}`
+  - Body：`{ "name": "<selected_node>" }` — 切换策略组当前节点
+- `POST /api/v1/openclash/{device_id}/proxies/{name}/delay?url=<test_url>&timeout=<ms>`
+  - 对单个节点测速并返回 `{ delay_ms }`
+- `POST /api/v1/openclash/{device_id}/groups/{group}/delay?url=<test_url>&timeout=<ms>`
+  - 对整个策略组批量测速并返回 `{ delays: { node: ms } }`
+- `GET /api/v1/openclash/{device_id}/connections`
+  - 返回活跃连接列表与上下行总流量（对齐 Mihomo `/connections` 结构）
+- `DELETE /api/v1/openclash/{device_id}/connections` — 关闭全部连接
+- `DELETE /api/v1/openclash/{device_id}/connections/{id}` — 关闭指定连接
+- `GET /api/v1/openclash/{device_id}/rules` — 规则列表
+- `GET /api/v1/openclash/{device_id}/providers/proxies` — 订阅 Provider 列表
+- `PUT /api/v1/openclash/{device_id}/providers/proxies/{name}` — 更新订阅 Provider
+- `GET /api/v1/openclash/{device_id}/providers/rules` — 规则 Provider 列表
+- `PUT /api/v1/openclash/{device_id}/providers/rules/{name}` — 更新规则 Provider
+- `PATCH /api/v1/openclash/{device_id}/config`
+  - Body：支持 `{ mode, log-level, allow-lan, ipv6, tun }` — 对齐 Mihomo `PATCH /configs`
+- `POST /api/v1/openclash/{device_id}/reload` — 重载配置
+- `POST /api/v1/openclash/{device_id}/flush-fakeip` — 清空 FakeIP 缓存
+- `POST /api/v1/openclash/{device_id}/flush-dns` — 清空 DNS 缓存
+
+### 3.8 告警
+- `GET /api/v1/alerts?limit=50` — 历史告警事件列表
+- `POST /api/v1/alerts/test` — 发送一条测试通知验证推送通道
+
+## 4. WebSocket 实时通道
+
+- `GET /ws/stream`（支持 `?channels=overview,traffic,logs&device_id=<id>`）
+- 服务端推送 JSON 事件：
+  ```json
+  { "channel": "overview|traffic|logs", "device_id": "...", "ts": "...", "payload": { ... } }
+  ```
+  - `overview`：每 3s 推送一次轻量总览快照
+  - `traffic`：每秒推送 OpenClash / 网卡实时上下行速率
+  - `logs`：透传 OpenClash 实时日志流（`type`, `payload`）

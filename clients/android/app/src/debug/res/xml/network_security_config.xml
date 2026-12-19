@@ -1,0 +1,4 @@
+<network-security-config>
+    <!-- 仅 Debug 允许内网 HTTP 调试。 -->
+    <base-config cleartextTrafficPermitted="true"/>
+</network-security-config>

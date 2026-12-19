@@ -1,0 +1,28 @@
+{
+  "color": [
+    {
+      "name": "canvas",
+      "value": "#0E1721"
+    },
+    {
+      "name": "panel",
+      "value": "#192634"
+    },
+    {
+      "name": "ink",
+      "value": "#ECF4FF"
+    },
+    {
+      "name": "muted",
+      "value": "#ABBED0"
+    },
+    {
+      "name": "accent",
+      "value": "#65E2C1"
+    },
+    {
+      "name": "danger",
+      "value": "#FF8C80"
+    }
+  ]
+}

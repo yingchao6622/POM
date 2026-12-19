@@ -1,0 +1,12 @@
+{
+  "string": [
+    {
+      "name": "app_name",
+      "value": "POM"
+    },
+    {
+      "name": "card_desc",
+      "value": "设备在线、代理流量与告警"
+    }
+  ]
+}

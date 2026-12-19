@@ -1,0 +1,49 @@
+# Demo 使用内置五台设备，忽略下方 devices。真机请改为 false。
+demo: true
+server:
+  listen: ":8080"
+  api_token: ""  # 空字符串关闭鉴权。接入真机前请填入随机长令牌。
+  database: data/pom.db
+interval: 10s
+retention:
+  raw: 24h
+  five: 720h   # 5 分钟聚合，30 天
+  hour: 8760h  # 1 小时聚合，365 天
+alerting:
+  cpu: 90
+  memory: 90
+  disk: 85
+  cooldown: 15m
+  channels: []
+  # 如需推送，将上面的 channels: [] 改为 channels: 并取消以下条目的注释
+  #   - {type: bark, url: "https://api.day.app/push", token: "device-key"}
+  #   - {type: ntfy, url: "https://ntfy.example.net/pom", token: "access-token"}
+  #   - {type: telegram, token: "bot-token", chat_id: "-100123456"}
+  #   - {type: webhook, url: "https://example.net/events", token: "bearer-token"}
+devices:
+  # id 全局唯一。url 只填服务根地址，后端自动拼接路径。
+  - id: lab
+    name: Proxmox Cluster
+    type: pve
+    url: https://pve.example.net:8006
+    token: 'monitor@pve!pom=replace-me'  # 一个入口即可发现整个集群
+    insecure_skip_verify: false  # 所有设备均可设置，仅自签测试时启用
+  - id: vault
+    type: truenas
+    url: https://nas.example.net
+    username: pom  # 25.04+ 填写密钥所属用户，旧登录方式可省略
+    api_key: replace-me  # 同时用于 WS 登录与 REST Bearer
+  - id: edge
+    type: mikrotik
+    url: https://router.example.net
+    username: pom
+    password: replace-me  # RouterOS v7 开启 www-ssl
+  - id: wifi
+    type: openwrt
+    url: https://ap.example.net
+    username: pom
+    password: replace-me  # rpcd 账号，需要 /ubus
+  - id: proxy
+    type: openclash
+    url: http://192.168.1.1:9090  # external-controller，仅限受信网络
+    token: replace-me  # Mihomo secret

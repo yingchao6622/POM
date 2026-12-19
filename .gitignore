@@ -1,0 +1,60 @@
+# Secrets & local configs
+.env
+.env.*
+backend/config.yaml
+backend/data/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.jks
+*.keystore
+*.p12
+*.mobileprovision
+*.pem
+*.key
+local.properties
+
+# Go
+backend/server
+backend/pom
+dist/
+
+# Flutter
+app/.dart_tool/
+app/.packages
+app/build/
+app/.flutter-plugins
+app/.flutter-plugins-dependencies
+
+# iOS / Xcode
+clients/ios/.build/
+clients/ios/.swiftpm/
+clients/ios/*.xcodeproj/
+clients/ios/*.xcworkspace/
+clients/ios/DerivedData/
+xcuserdata/
+
+# Android / Gradle
+clients/android/.gradle/
+clients/android/build/
+clients/android/app/build/
+clients/android/.idea/
+*.apk
+*.aab
+
+# HarmonyOS / DevEco Studio
+clients/harmony/.hvigor/
+clients/harmony/.idea/
+clients/harmony/build/
+clients/harmony/entry/build/
+clients/harmony/oh_modules/
+clients/harmony/entry/oh_modules/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+*.log
+*.swp
