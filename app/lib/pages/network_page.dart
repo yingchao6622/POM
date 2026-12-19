@@ -14,8 +14,7 @@ class _NetworkState extends State<NetworkPage> {
   @override
   Widget build(BuildContext context) {
     final s = session(context);
-    Widget ports(List<Port> list, [void Function(Port, bool)? toggle]) =>
-        panel('网络接口', [
+    Widget ports(List<Port> list) => panel('网络接口', [
           for (final p in list)
             stack([
               Row(children: [
@@ -27,8 +26,6 @@ class _NetworkState extends State<NetworkPage> {
                             ? '运行'
                             : '断开',
                     p.running && !p.disabled ? green : red),
-                if (toggle != null)
-                  Switch(value: !p.disabled, onChanged: (on) => toggle(p, !on))
               ]),
               line([
                 pill('↓ ${rate(p.rxBps)}', blue),
@@ -71,14 +68,7 @@ class _NetworkState extends State<NetworkPage> {
                           meter('CPU', v.cpuLoad),
                           meter('内存', v.memUsed, v.memTotal)
                         ]),
-                        ports(
-                            v.interfaces,
-                            (p, disabled) => run(context,
-                                () => s.api.toggle(d.id, p.name, disabled),
-                                confirm: disabled
-                                    ? '禁用 ${p.name} 可能导致管理连接中断，继续吗？'
-                                    : null,
-                                reload: reload)),
+                        ports(v.interfaces),
                         History(d.id, [
                           'cpu_pct',
                           'mem_pct',

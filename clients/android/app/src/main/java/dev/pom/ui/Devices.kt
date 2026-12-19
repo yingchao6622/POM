@@ -139,15 +139,7 @@ private val actions = mapOf("启动" to "start", "关机" to "shutdown", "重启
     val c = LocalConsole.current
     val prefix = if (leases != null) "mikrotik" else "openwrt"
     var live by remember { mutableStateOf<Traffic?>(null) }
-    var pending by remember { mutableStateOf<Interface?>(null) }
     LaunchedEffect(id) { c.ws.traffic.filter { it.id == id }.collect { live = it.value } }
-    pending?.let { nic ->
-        AlertDialog(onDismissRequest = { pending = null },
-            title = { Text(if (nic.disabled) "启用 ${nic.name}？" else "禁用 ${nic.name}？") },
-            text = { Text("更改接口可能导致管理连接中断。") },
-            confirmButton = { TextButton({ pending = null; c.run { toggle(id, nic.name, !nic.disabled) } }) { Text("确认") } },
-            dismissButton = { TextButton({ pending = null }) { Text("取消") } })
-    }
     Page {
         item { header() }
         item {
@@ -157,10 +149,7 @@ private val actions = mapOf("启动" to "start", "关机" to "shutdown", "重启
         }
         items(interfaces) { nic ->
             Panel("${nic.name}  /  ${nic.type}") {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Badge(if (nic.disabled) "禁用" else if (nic.running) "运行中" else "未连接", nic.running && !nic.disabled)
-                    if (leases != null) Switch(!nic.disabled, { pending = nic }, enabled = !c.busy)
-                }
+                Badge(if (nic.disabled) "禁用" else if (nic.running) "运行中" else "未连接", nic.running && !nic.disabled)
                 Text("↓ ${rate(nic.rxBps)}    ↑ ${rate(nic.txBps)}")
                 Text("收 ${bytes(nic.rxBytes)}   发 ${bytes(nic.txBytes)}   断链 ${nic.linkDowns}")
             }

@@ -83,16 +83,7 @@ export struct NetworkPage {
         Column({ space: 8 }) {
           Row({ space: 8 }) {
             Text(port.name).fontSize(19).fontWeight(FontWeight.Bold).fontColor($r('app.color.ink')).layoutWeight(1)
-            Badge({ label: port.running ? 'UP' : 'DOWN', good: port.running })
-            if (this.kind === 'mikrotik') {
-              Row() {
-                Toggle({ type: ToggleType.Switch, isOn: !port.disabled }).hitTestBehavior(HitTestMode.None)
-              }.enabled(!this.busy)
-                .onClick(() => {
-                  confirmAction((port.disabled ? '启用 ' : '禁用 ') + port.name + '，可能中断管理连接',
-                    () => { this.load(() => this.api.toggle(this.id, port.name, !port.disabled)) })
-                })
-            }
+            Badge({ label: port.disabled ? '已禁用' : (port.running ? 'UP' : 'DOWN'), good: port.running && !port.disabled })
           }.width('100%')
           Text('↓ ' + rate(port.rx_bps) + '    ↑ ' + rate(port.tx_bps)).fontSize(19).fontWeight(FontWeight.Bold).fontColor($r('app.color.ink'))
           Choices({ items: ['接收历史', '发送历史'], choose: (v: string) => {

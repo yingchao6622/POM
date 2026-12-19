@@ -51,7 +51,6 @@ private struct Interfaces: View {
     @Environment(Dashboard.self) private var model
     let device: Device
     let ports: [NetInterface]
-    @State private var pending: NetInterface?
     private var metrics: [String] {
         device.type.metrics + ports.flatMap { port in
             ["rx_bps", "tx_bps"].map { "\(device.type.rawValue).iface.\(port.name).\($0)" }
@@ -66,21 +65,13 @@ private struct Interfaces: View {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         Text(port.name).bold()
-                        Badge(text: port.running ? "UP" : "DOWN", good: port.running)
+                        Badge(text: port.disabled ? "已禁用" : (port.running ? "UP" : "DOWN"), good: port.running && !port.disabled)
                         Spacer()
-                        if device.type == .mikrotik {
-                            Toggle("启用", isOn: Binding(get: { !port.disabled }, set: { _ in pending = port })).labelsHidden()
-                        }
                     }
                     Text("↓ " + Format.rate(port.rx_bps) + "   ↑ " + Format.rate(port.tx_bps)).monospacedDigit()
                     Text("\(port.type) · RX \(Format.bytes(port.rx_bytes)) · TX \(Format.bytes(port.tx_bytes))").font(.caption).foregroundStyle(.secondary)
                 }
             }
-        }.alert("更改接口可能中断网络", isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }), presenting: pending) { port in
-            Button((port.disabled ? "启用 " : "禁用 ") + port.name, role: .destructive) {
-                model.perform { try await $0.toggle(device.id, port.name, disabled: !port.disabled) }
-            }
-            Button("取消", role: .cancel) {}
         }
         History(id: device.id, metrics: metrics)
     }
