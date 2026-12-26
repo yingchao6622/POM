@@ -164,6 +164,10 @@ data class Interface(
     val type: String = "",
     val running: Boolean = false,
     val disabled: Boolean = false,
+    val alias: String = "", val index: Int = 0,
+    @SerialName("speed_mbps") val speed: Double = 0.0,
+    @SerialName("latency_ms") val latency: Double? = null,
+    @SerialName("poe_w") val poe: Double? = null,
     @SerialName("rx_bps") val rxBps: Double = 0.0,
     @SerialName("tx_bps") val txBps: Double = 0.0,
     @SerialName("rx_bytes") val rxBytes: Long = 0,
@@ -282,13 +286,15 @@ data class DeviceConfig(
     @SerialName("has_password") val hasPassword: Boolean = false,
     @SerialName("has_token") val hasToken: Boolean = false,
     @SerialName("has_api_key") val hasApiKey: Boolean = false,
+    val snmp: Snmp? = null,
 ) {
     fun write(secret: String = ""): DeviceWrite {
         val value = secret.takeIf { it.isNotBlank() }
         return DeviceWrite(id, type, url, name, username, enabled, insecure,
             password = value.takeIf { type == "mikrotik" || type == "openwrt" },
             token = value.takeIf { type == "pve" || type == "openclash" },
-            apiKey = value.takeIf { type == "truenas" })
+            apiKey = value.takeIf { type == "truenas" },
+            snmp = snmp?.takeIf { type == "snmp" }?.payload())
     }
 }
 
@@ -299,6 +305,7 @@ class DeviceWrite(
     @SerialName("insecure_skip_verify") val insecure: Boolean,
     val password: String? = null, val token: String? = null,
     @SerialName("api_key") val apiKey: String? = null,
+    val snmp: Snmp? = null,
 )
 
 @Serializable
@@ -306,4 +313,29 @@ data class DeviceTest(
     val online: Boolean,
     @SerialName("latency_ms") val latencyMs: Long,
     val error: String = "",
+)
+
+@Serializable
+data class Snmp(
+    val version: String,
+    val community: String? = null,
+    val username: String? = null,
+    @SerialName("auth_proto") val auth: String? = null,
+    @SerialName("auth_pass") val authPass: String? = null,
+    @SerialName("priv_proto") val privacy: String? = null,
+    @SerialName("priv_pass") val privPass: String? = null,
+) {
+    fun payload() = if (version == "v2c") Snmp(version, community?.ifBlank { null })
+        else Snmp(version, username = username, auth = auth ?: "SHA",
+            authPass = authPass?.ifBlank { null }, privacy = privacy ?: "NONE",
+            privPass = privPass?.takeIf { !privacy.isNullOrBlank() && privacy != "NONE" && it.isNotBlank() })
+}
+
+@Serializable
+data class SwitchStatus(
+    @SerialName("sys_name") val name: String = "",
+    @SerialName("sys_descr") val description: String = "",
+    @SerialName("uptime_sec") val uptime: Long = 0,
+    @SerialName("poe_total_w") val power: Double? = null,
+    val interfaces: List<Interface> = emptyList()
 )

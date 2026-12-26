@@ -79,11 +79,40 @@ func New(token string, m *collector.Manager, s *storage.Store, a *alert.Engine, 
 		})
 	}
 	manage("GET /api/v1/devices/config", func(*http.Request) (any, error) { return m.ListDevicesConfig(), nil })
-	save := func(r *http.Request) (any, error) {
-		var d config.Device
+	decode := func(r *http.Request, d any) bool {
 		dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 65536))
 		dec.DisallowUnknownFields()
-		if dec.Decode(&d) != nil || dec.Decode(new(any)) != io.EOF {
+		return dec.Decode(d) == nil && dec.Decode(new(any)) == io.EOF
+	}
+	manage("GET /api/v1/topology", func(*http.Request) (any, error) { return m.Topology() })
+	manage("PUT /api/v1/topology", func(r *http.Request) (any, error) {
+		var l model.Layout
+		if !decode(r, &l) {
+			return nil, collector.ErrInvalid
+		}
+		return nil, m.SaveLayout(l)
+	})
+	manage("GET /api/v1/devices/{id}/interface-prefs", func(r *http.Request) (any, error) { return m.Preferences(r.PathValue("id"), nil) })
+	manage("PUT /api/v1/devices/{id}/interface-prefs", func(r *http.Request) (any, error) {
+		var body struct {
+			Prefs []model.Preference `json:"prefs"`
+		}
+		if !decode(r, &body) || body.Prefs == nil {
+			return nil, collector.ErrInvalid
+		}
+		return m.Preferences(r.PathValue("id"), body.Prefs)
+	})
+	mux.HandleFunc("GET /api/v1/switch/{id}/status", func(w http.ResponseWriter, r *http.Request) {
+		if token == "" {
+			fail(w, 403, "TOKEN_REQUIRED", "configure api_token first")
+			return
+		}
+		data, err := m.Execute(r.Context(), r.PathValue("id"), "snmp", collector.Command{Op: "status"})
+		result(w, data, err)
+	})
+	save := func(r *http.Request) (any, error) {
+		var d config.Device
+		if !decode(r, &d) {
 			return nil, collector.ErrInvalid
 		}
 		return m.UpsertDevice(r.PathValue("id"), d)

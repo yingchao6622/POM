@@ -4,6 +4,7 @@ go 1.23.0
 
 require (
 	github.com/gorilla/websocket v1.5.3
+	github.com/gosnmp/gosnmp v1.42.1
 	gopkg.in/yaml.v3 v3.0.1
 	modernc.org/sqlite v1.34.5
 )

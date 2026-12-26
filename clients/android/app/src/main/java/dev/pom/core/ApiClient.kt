@@ -90,8 +90,13 @@ class ApiClient(address: String, private val token: String) {
     suspend fun nas(id: String) = read<NAS>(listOf("truenas", id, "status"))
     suspend fun dismiss(id: String, uuid: String) { call(listOf("truenas", id, "alerts", uuid, "dismiss"), "POST") }
     suspend fun router(id: String) = read<Router>(listOf("mikrotik", id, "status"))
-    suspend fun toggle(id: String, name: String, disabled: Boolean) {
-        call(listOf("mikrotik", id, "interfaces", name, "toggle"), "POST", codec.encodeToString(mapOf("disabled" to disabled)))
+    suspend fun switchStatus(id: String) = read<SwitchStatus>(listOf("switch", id, "status"))
+    suspend fun topology() = read<Topology>(listOf("topology"))
+    suspend fun saveTopology(layout: LayoutWrite) { call(listOf("topology"), "PUT", codec.encodeToString(layout)) }
+    private fun prefsPath(id: String) = listOf("devices", id, "interface-prefs")
+    suspend fun preferences(id: String) = read<Preferences>(prefsPath(id)).prefs
+    suspend fun savePreferences(id: String, prefs: List<Pref>) {
+        call(prefsPath(id), "PUT", codec.encodeToString(Preferences(prefs)))
     }
     suspend fun wrt(id: String) = read<Wrt>(listOf("openwrt", id, "status"))
 

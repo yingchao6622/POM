@@ -12,16 +12,21 @@ import org.junit.Test
 
 class StyleTest {
     @Test fun presetsHaveDistinctGeometryAndReadablePalettes() {
-        val keys = listOf("linear", "bento", "zashboard", "industrial")
-        assertEquals(keys, StylePreset.entries.map { it.key })
+        val keys = listOf("linear", "bento", "zashboard", "industrial", "unifi")
+        assertEquals(keys.toSet(), StylePreset.entries.map { it.key }.toSet())
+        val unifi = pomStyle(StylePreset.parse(null), true)
+        assertEquals(Color(0xff0b141a), unifi.background)
+        assertEquals(Color(0xff34d399), unifi.download)
+        assertEquals(Color(0xff38bdf8), unifi.upload)
+        assertTrue(unifi.card.alpha < 1f)
         val night = keys.map { pomStyle(StylePreset.parse(it), true) }
-        assertEquals(listOf(12, 22, 16, 6).map { it.dp }, night.map { it.radius })
+        assertEquals(listOf(12, 22, 16, 6, 18).map { it.dp }, night.map { it.radius })
         assertEquals(4, night.map { it.gap }.distinct().size)
         assertEquals(Color(0xff0b0d10), night.first().background)
         assertEquals(Color(0xff12151b), night.first().card)
         assertEquals(Color(0xff131c2e), night[2].card)
-        assertEquals(1.dp, night.last().stroke)
-        assertEquals(listOf(0xff22d3ee, 0xff818cf8, 0xff38bdf8, 0xffff5722).map { Color(it) },
+        assertEquals(1.dp, night[3].stroke)
+        assertEquals(listOf(0xff22d3ee, 0xff818cf8, 0xff38bdf8, 0xffff5722, 0xff59dfdb).map { Color(it) },
             night.map { it.accent })
         for (preset in StylePreset.entries) for (dark in listOf(true, false)) {
             val s = pomStyle(preset, dark)
@@ -48,7 +53,7 @@ class StyleTest {
             }
         } as SharedPreferences
         val store = SettingsStore(prefs)
-        assertEquals(StylePreset.LINEAR, store.style)
+        assertEquals(StylePreset.UNIFI, store.style)
         assertEquals(Appearance.SYSTEM, store.appearance)
         data["theme"] = "深色"
         assertEquals(Appearance.DARK, store.appearance)
@@ -63,6 +68,6 @@ class StyleTest {
         data["appearance"] = "invalid"
         data["style"] = "invalid"
         assertEquals(Appearance.SYSTEM, store.appearance)
-        assertEquals(StylePreset.LINEAR, store.style)
+        assertEquals(StylePreset.UNIFI, store.style)
     }
 }

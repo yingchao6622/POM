@@ -25,7 +25,7 @@ func TestOverrides(t *testing.T) {
 func TestOptionalFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.yaml")
 	c, err := Load(path)
-	if err != nil || c.Server.Listen != "127.0.0.1:8080" || !c.AutoDemo || !c.Demo || len(c.Devices) != 5 {
+	if err != nil || c.Server.Listen != "127.0.0.1:8080" || !c.AutoDemo || !c.Demo || len(c.Devices) != 6 {
 		t.Fatal("expected automatic demo", err)
 	}
 	t.Setenv("POM_DATABASE", "old")
@@ -58,5 +58,24 @@ devices:
 	c, err := Load(path)
 	if err != nil || c.Server.Listen != ":8081" || c.Server.Token != "abc$123" || c.Interval != 2*time.Second || c.Devices[0].IsEnabled() {
 		t.Fatal("interpolation failed", err)
+	}
+}
+
+func TestInvalidSNMP(t *testing.T) {
+	for _, change := range []func(*Device){
+		func(d *Device) { d.URL = "snmp://user:pass@switch" },
+		func(d *Device) { d.URL = "snmp://switch:65536" },
+		func(d *Device) { d.SNMP.Version = "v1" },
+		func(d *Device) { d.SNMP.Username = "" },
+		func(d *Device) { d.SNMP.AuthProto = "SHA512" },
+		func(d *Device) { d.SNMP.AuthPass = "short" },
+		func(d *Device) { d.SNMP.PrivProto = "bad" },
+		func(d *Device) { d.SNMP.PrivPass = "" },
+	} {
+		d := Device{ID: "sw", Type: "snmp", URL: "snmp://switch", SNMP: SNMP{Version: "v3", Username: "pom", AuthProto: "SHA", AuthPass: "test-auth", PrivProto: "AES", PrivPass: "test-priv"}}
+		change(&d)
+		if d.Validate() == nil {
+			t.Error("accepted invalid SNMP device")
+		}
 	}
 }

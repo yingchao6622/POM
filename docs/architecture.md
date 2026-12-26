@@ -39,7 +39,53 @@
   - 返回汇总摘要：`summary`（设备在线数、总节点数、总 VM/LXC、告警数、OpenClash 当前速率/模式、TrueNAS 池健康状态）、`devices`（所有设备基础状态卡片列表）。
 - `GET /api/v1/devices`
   - 返回已启用的设备列表及在线状态：`[{ id, name, type, online, last_seen, latency_ms, error }]`。
-  - `type` 枚举：`pve` | `truenas` | `mikrotik` | `openwrt` | `openclash`
+  - `type` 枚举：`pve` | `truenas` | `mikrotik` | `openwrt` | `openclash` | `snmp`
+- 新增设备管理 API（均需 `Authorization: Bearer <api_token>`）：
+  - `GET /api/v1/devices/config` — 返回脱敏配置列表（含 `has_password`/`has_token`/`has_api_key`、`enabled`、`insecure_skip_verify` 以及可选 `snmp` 参数摘要）
+  - `POST /api/v1/devices` — 新增设备并热启动采集
+  - `PUT /api/v1/devices/{id}` — 更新设备配置（密钥留空/未传则保留旧值）并热重载采集
+  - `DELETE /api/v1/devices/{id}` — 删除设备并停止采集
+  - `POST /api/v1/devices/{id}/test` — 测试连通性并返回 `{ online, latency_ms, error }`
+
+### 3.9 SNMP 交换机（华为 / H3C / Cisco / TP-Link / 通用网管交换机）
+- `GET /api/v1/switch/{device_id}/status`
+  - 同时支持 SNMP `v2c`（community）与 `v3`（username / auth_proto `MD5|SHA|SHA256` / auth_pass / priv_proto `NONE|DES|AES` / priv_pass）。
+  - 返回：`{ sys_name, sys_descr, uptime_sec, poe_total_w, interfaces: [...] }`
+  - `interface`：`{ index, name, alias, type, running, speed_mbps, rx_bps, tx_bps, rx_bytes, tx_bytes, poe_w }`
+
+### 3.10 拓扑编排、房间分组与精选接口偏好（类 UniFi 网络流）
+- `GET /api/v1/topology`
+  - 返回：
+    ```json
+    {
+      "zones": [{ "id": "3f-rack", "name": "三楼机房", "sort_order": 1 }],
+      "nodes": [{
+        "id": "proxy",
+        "name": "OpenClash",
+        "type": "openclash",
+        "model": "Mihomo",
+        "zone_id": "3f-rack",
+        "parent_id": "pve-1",
+        "uplink_port": "eth0",
+        "online": true,
+        "uptime_sec": 360000,
+        "rx_bps": 1250000,
+        "tx_bps": 320000,
+        "rx_bytes": 53000000000,
+        "tx_bytes": 12000000000,
+        "poe_w": 0,
+        "pinned_interfaces": [{ "name": "ether1", "alias": "WAN1 中国电信", "running": true, "rx_bps": 800000, "tx_bps": 120000, "latency_ms": 12 }]
+      }],
+      "links": [{ "from_id": "mikrotik", "to_id": "switch", "port": "sfp1", "rx_bps": 1250000, "tx_bps": 320000, "online": true }]
+    }
+    ```
+- `PUT /api/v1/topology`
+  - Body：`{ "zones": [...], "placements": [{ "device_id": "...", "zone_id": "...", "parent_id": "...", "uplink_port": "..." }] }`
+  - 保存房间列表及设备所属房间、父节点/宿主机嵌套关系（如 `PVE → OpenWrt`）。
+- `GET /api/v1/devices/{id}/interface-prefs`
+  - 返回：`{ "device_id": "...", "prefs": [{ "name": "ether1", "alias": "WAN1 中国电信", "pinned": true, "hidden": false }] }`
+- `PUT /api/v1/devices/{id}/interface-prefs`
+  - Body：`{ "prefs": [{ "name": "ether1", "alias": "WAN1 中国电信", "pinned": true, "hidden": false }] }`
 
 <a id="device-config"></a>
 

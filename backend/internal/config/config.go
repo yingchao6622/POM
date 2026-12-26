@@ -12,7 +12,18 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+type SNMP struct {
+	Version   string `json:"version"`
+	Community string `json:"community"`
+	Username  string `json:"username"`
+	AuthProto string `json:"auth_proto" yaml:"auth_proto"`
+	AuthPass  string `json:"auth_pass" yaml:"auth_pass"`
+	PrivProto string `json:"priv_proto" yaml:"priv_proto"`
+	PrivPass  string `json:"priv_pass" yaml:"priv_pass"`
+}
+
 type Device struct {
+	SNMP     SNMP   `json:"snmp"`
 	ID       string `json:"id"`
 	Name     string `json:"name"`
 	Type     string `json:"type"`
@@ -127,6 +138,7 @@ func Load(path string) (Config, error) {
 		for i, t := range []string{"pve", "truenas", "mikrotik", "openwrt", "openclash"} {
 			c.Devices = append(c.Devices, Device{ID: t, Name: []string{"Lab Cluster", "TrueNAS SCALE", "Core Router", "OpenWrt", "Mihomo"}[i], Type: t})
 		}
+		c.Devices = append(c.Devices, Device{ID: "huawei-sw", Name: "华为 S5735-L24P4X", Type: "snmp"})
 		return c, nil
 	}
 	seen := map[string]bool{}
@@ -141,9 +153,16 @@ func Load(path string) (Config, error) {
 }
 
 func (d *Device) Validate() error {
+	if d.Type == "snmp" && !strings.Contains(d.URL, "://") {
+		d.URL = "snmp://" + d.URL
+	}
 	u, err := url.Parse(d.URL)
 	badID := strings.ContainsAny(d.ID, "/ \\#?\t\r\n") || d.ID == "" || d.ID == "." || d.ID == ".."
-	if badID || err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+	if badID || err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return fmt.Errorf("invalid URL or ID")
+	}
+	snmpURL := d.Type == "snmp" && (u.Scheme == "snmp" || u.Scheme == "udp")
+	if !snmpURL && u.Scheme != "http" && u.Scheme != "https" {
 		return fmt.Errorf("invalid URL or ID")
 	}
 
@@ -151,9 +170,50 @@ func (d *Device) Validate() error {
 		d.Name = d.ID
 	}
 	switch d.Type {
+	case "snmp":
+		if u.Path != "" && u.Path != "/" || strings.HasSuffix(u.Host, ":") {
+			return fmt.Errorf("invalid SNMP target")
+		}
+		if u.Port() != "" {
+			if n, e := strconv.ParseUint(u.Port(), 10, 16); e != nil || n == 0 {
+				return fmt.Errorf("invalid port")
+			}
+		}
+		return d.validateSNMP()
 	case "pve", "truenas", "mikrotik", "openwrt", "openclash":
 	default:
 		return fmt.Errorf("unknown device type %q", d.Type)
+	}
+	return nil
+}
+
+func (d *Device) validateSNMP() error {
+	a := &d.SNMP
+	if a.Username != "" {
+		d.Username = a.Username
+	}
+	a.Username = d.Username
+	a.Version = strings.ToLower(a.Version)
+	if a.Version == "" {
+		a.Version = "v2c"
+	}
+	a.AuthProto = strings.ToUpper(a.AuthProto)
+	a.PrivProto = strings.ToUpper(a.PrivProto)
+	if a.Version == "v2c" && strings.TrimSpace(a.Community) != "" {
+		return nil
+	}
+	if a.PrivProto == "" {
+		a.PrivProto = "NONE"
+	}
+
+	if a.Version != "v3" || strings.TrimSpace(d.Username) == "" || len(d.Username) > 32 {
+		return fmt.Errorf("invalid SNMP version or username")
+	}
+	if (a.AuthProto != "MD5" && a.AuthProto != "SHA" && a.AuthProto != "SHA256") || len(a.AuthPass) < 8 {
+		return fmt.Errorf("invalid SNMP authentication settings")
+	}
+	if a.PrivProto != "NONE" && ((a.PrivProto != "DES" && a.PrivProto != "AES") || len(a.PrivPass) < 8) {
+		return fmt.Errorf("invalid SNMP privacy settings")
 	}
 	return nil
 }

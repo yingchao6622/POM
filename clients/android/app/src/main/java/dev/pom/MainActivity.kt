@@ -1,6 +1,11 @@
 package dev.pom
 
 import android.os.Bundle
+import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.semantics.Role
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.*
 import androidx.activity.enableEdgeToEdge
@@ -87,7 +92,7 @@ private val labels = listOf("总览", "代理", "PVE", "存储", "网络", "统�
 private val titles = listOf("POM", "OpenClash", "Proxmox VE", "TrueNAS", "网络", "历史统计", "设置")
 private val icons = listOf(Icons.Default.Home, Icons.AutoMirrored.Filled.Send, Icons.AutoMirrored.Filled.List, Icons.Default.Info,
     Icons.Default.Share, Icons.Default.DateRange, Icons.Default.Settings)
-private val targets = mapOf("openclash" to 1, "pve" to 2, "truenas" to 3, "mikrotik" to 4, "openwrt" to 4)
+private val targets = mapOf("openclash" to 1, "pve" to 2, "truenas" to 3, "mikrotik" to 4, "openwrt" to 4, "snmp" to 4)
 
 @Composable private fun Dashboard(saved: Boolean, settings: @Composable () -> Unit) {
     val c = LocalConsole.current
@@ -127,13 +132,26 @@ private val targets = mapOf("openclash" to 1, "pve" to 2, "truenas" to 3, "mikro
     val wide = LocalConfiguration.current.screenWidthDp >= 700
     fun go(i: Int) { managing = false; selected = ""; page = i }
     val style = LocalPomStyle.current
-    Scaffold(containerColor = style.background, snackbarHost = { SnackbarHost(snack) }, bottomBar = {
-        if (!wide && saved) NavigationBar(containerColor = style.card, tonalElevation = 0.dp) {
-            labels.forEachIndexed { i, name ->
-                NavigationBarItem(page == i, { go(i) }, { Icon(icons[i], name, Modifier.size(21.dp)) },
-                        colors = NavigationBarItemDefaults.colors(selectedIconColor = style.accent,
-                            selectedTextColor = style.accent, indicatorColor = style.selected,
-                            unselectedIconColor = style.muted, unselectedTextColor = style.muted), label = { Text(name, maxLines = 1) })
+    val backdrop = if (style.preset == StylePreset.UNIFI && style.dark)
+        Modifier.background(Brush.verticalGradient(listOf(style.background, Color(0xFF13262F), Color(0xFF0A1116))))
+        else Modifier.background(style.background)
+    Scaffold(modifier = backdrop, containerColor = Color.Transparent, contentColor = style.text,
+        snackbarHost = { SnackbarHost(snack) }, bottomBar = {
+        if (!wide && saved) Surface(Modifier.navigationBarsPadding().padding(horizontal = 10.dp, vertical = 8.dp),
+            shape = CircleShape, color = style.card.copy(alpha = .92f), border = style.outline, shadowElevation = 6.dp) {
+            Row(Modifier.fillMaxWidth().padding(6.dp)) {
+                labels.forEachIndexed { i, name ->
+                    val active = page == i && !managing
+                    val ink = if (active) style.accent else style.muted
+                    Column(Modifier.weight(1f).selectable(active, role = Role.Tab) { go(i) },
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(Modifier.size(34.dp).background(if (active) style.accent.copy(.19f) else Color.Transparent,
+                            CircleShape), contentAlignment = Alignment.Center) {
+                            Icon(icons[i], null, Modifier.size(20.dp), tint = ink)
+                        }
+                        Text(name, color = ink, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                    }
+                }
             }
         }
     }) { padding ->
@@ -172,14 +190,31 @@ private val targets = mapOf("openclash" to 1, "pve" to 2, "truenas" to 3, "mikro
                         Text(if (saved) "设备管理" else "设备管理 · 请先保存后端连接")
                     }
                 }
+                var topology by remember { mutableStateOf<Topology?>(null) }
+                var problem by remember { mutableStateOf("") }
+                if (saved && !managing && page in listOf(0, 4)) {
+                    LaunchedEffect(c.refresh, owner) {
+                        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                            c.ws.overview.collect {
+                                try {
+                                    topology = c.api.topology()
+                                    problem = ""
+                                } catch (e: CancellationException) { throw e }
+                                catch (e: Exception) { problem = e.message ?: "拓扑读取失败" }
+                            }
+                        }
+                    }
+                }
+                fun open(d: Device) {
+                    selected = d.id
+                    page = targets[d.type] ?: 4
+                }
                 if (managing) DeviceManager() else key(page) {
                     when (page) {
                         6 -> settings()
-                        0 -> overview?.let { OverviewScreen(it) { d ->
-                            selected = d.id
-                            page = targets[d.type] ?: 0
-                        } } ?: Text("等待总览，连接失败时请检查设置或刷新", Modifier.padding(16.dp))
-                        4 -> NetworkScreen(devices, selected)
+                        0 -> overview?.let { OverviewScreen(it, topology, ::open) }
+                            ?: Text("等待总览，连接失败时请检查设置或刷新", Modifier.padding(16.dp))
+                        4 -> NetworkHub(devices, topology, problem, selected, { selected = "" }, ::open)
                         5 -> MetricsScreen(devices)
                         else -> DevicePicker(devices.filter { targets[it.type] == page }, selected) { id ->
                             when (page) {

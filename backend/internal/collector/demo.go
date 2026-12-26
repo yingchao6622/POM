@@ -67,6 +67,8 @@ func (d *demo) Poll(context.Context) (any, error) {
 	w := wave()
 	up := int64(286000 + time.Now().Unix()%86400)
 	switch d.kind {
+	case "snmp":
+		return demoSwitch(up, w), nil
 	case "pve":
 		c := model.Cluster{}
 		for i, node := range []string{"pve-a", "pve-b", "pve-c"} {
@@ -345,4 +347,46 @@ func (d *demo) Do(ctx context.Context, q Command) (any, error) {
 		return nil, ErrInvalid
 	}
 	return M{}, nil
+}
+
+func demoTopology() (*model.Layout, map[string][]model.Preference) {
+	return &model.Layout{
+			Zones: []model.Zone{{ID: "3f-rack", Name: "三楼机房", SortOrder: 1}, {ID: "2f-rack", Name: "二楼弱电柜", SortOrder: 2}, {ID: "living", Name: "客厅", SortOrder: 3}},
+			Placements: []model.Placement{
+				{DeviceID: "mikrotik", ZoneID: "3f-rack"},
+				{DeviceID: "huawei-sw", ZoneID: "2f-rack", ParentID: "mikrotik", UplinkPort: "10GE1/0/1"},
+				{DeviceID: "pve", ZoneID: "3f-rack", ParentID: "huawei-sw", UplinkPort: "10GE1/0/2"},
+				{DeviceID: "truenas", ZoneID: "living", ParentID: "huawei-sw", UplinkPort: "10GE1/0/3"},
+				{DeviceID: "openwrt", ZoneID: "living", ParentID: "pve", UplinkPort: "wan"},
+				{DeviceID: "openclash", ZoneID: "3f-rack", ParentID: "pve", UplinkPort: "eth0"},
+			},
+		}, map[string][]model.Preference{
+			"mikrotik":  {{Name: "ether1", Alias: "WAN1 中国电信", Pinned: true}, {Name: "ether2", Alias: "WAN2 中国联通", Pinned: true}},
+			"huawei-sw": {{Name: "10GE1/0/1", Alias: "上联主路由", Pinned: true}, {Name: "10GE1/0/2", Alias: "虚拟化集群", Pinned: true}, {Name: "GE1/0/1", Alias: "客厅 AP", Pinned: true}},
+		}
+}
+
+func demoSwitch(up int64, w float64) model.Switch {
+	sw := model.Switch{SysName: "S5735-Access", SysDescr: "Huawei S5735-L24P4X VRP V200R022", UptimeSec: up}
+	for i := 1; i <= 28; i++ {
+		p := model.Port{Index: i, Type: "6", SpeedMbps: 1000, Name: fmt.Sprintf("GE1/0/%d", i), Running: i <= 16}
+		if i > 24 {
+			p.Name = fmt.Sprintf("10GE1/0/%d", i-24)
+			p.Alias = []string{"主路由", "PVE", "TrueNAS", "备用"}[i-25]
+			p.SpeedMbps = 10000
+			p.Running = i < 28
+		} else if i <= 8 {
+			p.PoeW = 4.5 + float64(i%4)*2 + w
+			sw.PoeTotalW += p.PoeW
+		}
+		if p.Running {
+			load := float64(p.SpeedMbps) * float64(i%5+1)
+			p.RxBps = load * (90 + 420*w)
+			p.TxBps = load * (35 + 120*w)
+			p.RxBytes = uint64(up) * uint64(load*280)
+			p.TxBytes = uint64(up) * uint64(load*90)
+		}
+		sw.Interfaces = append(sw.Interfaces, p)
+	}
+	return sw
 }

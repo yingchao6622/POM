@@ -31,6 +31,11 @@ fun pomStyle(preset: StylePreset, dark: Boolean): PomStyle {
     val amber = tone(0xFFD166, 0x824900)
     val red = tone(0xFF858F, 0xB51E34)
     return when (preset) {
+        StylePreset.UNIFI -> PomStyle(preset, dark, tone(0x0B141A, 0xEAF5F7),
+            if (dark) Color(0xB817303C) else Color(0xDBFFFFFF), tone(0x1E3A46, 0xDDEEF3),
+            if (dark) Color(0x26FFFFFF) else Color(0x241E3A46), tone(0xEFFAFF, 0x102933),
+            tone(0xAAC4CF, 0x44616C), tone(0x59DFDB, 0x006B71), green, tone(0x38BDF8, 0x006799),
+            green, amber, red, 18.dp, .7.dp, 14.dp, 12.dp, 28.sp)
         StylePreset.LINEAR -> {
             val cyan = tone(0x22D3EE, 0x006A80)
             PomStyle(preset, dark, tone(0x0B0D10, 0xF4F6F8), tone(0x12151B, 0xFFFFFF),

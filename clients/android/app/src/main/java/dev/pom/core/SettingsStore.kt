@@ -14,13 +14,14 @@ import kotlinx.serialization.encodeToString
 class Settings(val address: String = "http://10.0.2.2:8080", val token: String = "")
 
 enum class StylePreset(val key: String, val label: String) {
+    UNIFI("unifi", "UniFi 深海玻璃"),
     LINEAR("linear", "Linear 极简工程"),
     BENTO("bento", "Bento 便当盒"),
     ZASHBOARD("zashboard", "Zashboard 极客"),
     INDUSTRIAL("industrial", "工业高对比");
 
     companion object {
-        fun parse(key: String?) = entries.find { it.key == key } ?: LINEAR
+        fun parse(key: String?) = entries.find { it.key == key } ?: UNIFI
     }
 }
 

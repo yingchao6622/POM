@@ -113,17 +113,22 @@ private val actions = mapOf("启动" to "start", "关机" to "shutdown", "重启
     }
 }
 
-@Composable fun NetworkScreen(devices: List<Device>, initial: String) {
-    val tabs = listOf("mikrotik", "openwrt")
-    var tab by remember { mutableIntStateOf(tabs.indexOf(devices.find { it.id == initial }?.type
-        ?: devices.firstOrNull { it.type in tabs }?.type).coerceAtLeast(0)) }
-    TabRow(tab, containerColor = LocalPomStyle.current.background, contentColor = LocalPomStyle.current.accent) {
-        listOf("MikroTik v7", "OpenWrt").forEachIndexed { i, name ->
-            Tab(tab == i, { tab = i }, text = { Text(name) })
+@Composable fun NetworkDetail(device: Device) {
+    val id = device.id
+    when (device.type) {
+        "snmp" -> Load(id, live = true, fetch = { switchStatus(id) }) { sw ->
+            Page {
+                item {
+                    Panel(sw.name.ifBlank { device.name }) {
+                        Text(sw.description)
+                        Text("已运行 ${duration(sw.uptime)}")
+                        Text("PoE 总功率  ${sw.power?.let { number(it) + " W" } ?: "—"}   ·   ${sw.interfaces.size} 端口")
+                    }
+                }
+                item { Ports(id, "交换机端口", sw.interfaces) }
+            }
         }
-    }
-    DevicePicker(devices.filter { it.type == tabs[tab] }, initial) { id ->
-        if (tab == 0) Load(id, live = true, fetch = { router(id) }) { r ->
+        "mikrotik" -> Load(id, live = true, fetch = { router(id) }) { r ->
             Interfaces(id, r.interfaces, r.dhcpLeases) {
                 Panel("${r.identity}  /  ${r.boardName}") {
                     Text("${r.version}   ·   ${r.uptime}   ·   ${number(r.tempC)} °C")
@@ -131,7 +136,8 @@ private val actions = mapOf("启动" to "start", "关机" to "shutdown", "重启
                     Usage("内存", r.memUsed, r.memTotal)
                 }
             }
-        } else Load(id, live = true, fetch = { wrt(id) }) { w ->
+        }
+        else -> Load(id, live = true, fetch = { wrt(id) }) { w ->
             Interfaces(id, w.interfaces, null) {
                 Panel("${w.hostname}   /   ${w.model}") {
                     Text("${w.release}   ·   ${duration(w.uptimeSec)}")
@@ -155,17 +161,7 @@ private val actions = mapOf("启动" to "start", "关机" to "shutdown", "重启
                 RatePair(live?.rx ?: interfaces.sumOf { it.rxBps }, live?.tx ?: interfaces.sumOf { it.txBps })
             }
         }
-        items(interfaces) { nic ->
-            Panel("${nic.name}  /  ${nic.type}") {
-                Badge(if (nic.disabled) "禁用" else if (nic.running) "运行中" else "未连接", nic.running && !nic.disabled)
-                RatePair(nic.rxBps, nic.txBps)
-                Strip {
-                    Text("收 ${bytes(nic.rxBytes)}", style = MaterialTheme.typography.bodySmall)
-                    Text("发 ${bytes(nic.txBytes)}", style = MaterialTheme.typography.bodySmall)
-                    Pill("断链 ${nic.linkDowns}", if (nic.linkDowns > 0) warningColor() else LocalPomStyle.current.muted)
-                }
-            }
-        }
+        item { Ports(id, "网络接口", interfaces) }
         item { HistoryPanel(id, listOf("net_rx_bps", "net_tx_bps", "temp_c") + interfaces.flatMap {
             listOf("$prefix.iface.${it.name}.rx_bps", "$prefix.iface.${it.name}.tx_bps")
         }) }

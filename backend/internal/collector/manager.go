@@ -28,13 +28,15 @@ type entry struct {
 }
 
 type Manager struct {
-	mu      sync.RWMutex
-	ctx     context.Context
-	entries map[string]*entry
-	cfg     config.Config
-	db      *storage.Store
-	alerts  *alert.Engine
-	publish func(model.Event)
+	mu         sync.RWMutex
+	ctx        context.Context
+	entries    map[string]*entry
+	cfg        config.Config
+	db         *storage.Store
+	alerts     *alert.Engine
+	publish    func(model.Event)
+	demoLayout *model.Layout
+	demoPrefs  map[string][]model.Preference
 }
 
 func New(c config.Config, s *storage.Store, a *alert.Engine, publish func(model.Event)) (*Manager, error) {
@@ -53,6 +55,12 @@ func New(c config.Config, s *storage.Store, a *alert.Engine, publish func(model.
 		}
 	}
 	m := &Manager{cfg: c, db: s, alerts: a, entries: map[string]*entry{}, publish: publish}
+	if c.Demo {
+		m.demoLayout, m.demoPrefs = demoTopology()
+		if err := s.LoadDemoTopology(m.demoLayout, &m.demoPrefs); err != nil {
+			return nil, err
+		}
+	}
 	for _, d := range c.Devices {
 		m.install(d)
 	}
@@ -69,6 +77,8 @@ func makeEntry(d config.Device, simulated bool) *entry {
 	var ad Adapter
 	if simulated {
 		ad = newDemo(d.Type)
+	} else if d.Type == "snmp" {
+		ad = &snmpAdapter{device: d}
 	} else {
 		r := newRemote(d)
 		switch d.Type {
@@ -234,7 +244,7 @@ func (m *Manager) traffic(i int) {
 
 func hasNetwork(v any) bool {
 	switch v.(type) {
-	case model.Router, model.Wrt:
+	case model.Router, model.Wrt, model.Switch:
 		return true
 	}
 	return false
@@ -436,9 +446,14 @@ var ErrDuplicate = errors.New("device already exists")
 var ErrDemo = errors.New("set POM_DEMO=false to manage devices")
 
 func publicDevice(d config.Device) M {
-	return M{"id": d.ID, "name": d.Name, "type": d.Type, "url": d.URL, "username": d.Username,
+	out := M{"id": d.ID, "name": d.Name, "type": d.Type, "url": d.URL, "username": d.Username,
 		"enabled": d.IsEnabled(), "insecure_skip_verify": d.Insecure,
 		"has_password": d.Password != "", "has_token": d.Token != "", "has_api_key": d.APIKey != ""}
+	if d.Type == "snmp" {
+		a := d.SNMP
+		out["snmp"] = M{"version": a.Version, "username": a.Username, "auth_proto": a.AuthProto, "priv_proto": a.PrivProto, "has_community": a.Community != "", "has_auth_pass": a.AuthPass != "", "has_priv_pass": a.PrivPass != ""}
+	}
+	return out
 }
 
 func (m *Manager) ListDevicesConfig() []M {
@@ -481,6 +496,23 @@ func (m *Manager) UpsertDevice(id string, d config.Device) (M, error) {
 		}
 		d.ID = id
 		old := m.cfg.Devices[i]
+		if old.Type == "snmp" && d.Type == "snmp" {
+			if d.SNMP == (config.SNMP{}) {
+				d.SNMP = old.SNMP
+				if d.Username != "" {
+					d.SNMP.Username = d.Username
+				}
+			}
+			if d.SNMP.Community == "" {
+				d.SNMP.Community = old.SNMP.Community
+			}
+			if d.SNMP.AuthPass == "" {
+				d.SNMP.AuthPass = old.SNMP.AuthPass
+			}
+			if d.SNMP.PrivPass == "" {
+				d.SNMP.PrivPass = old.SNMP.PrivPass
+			}
+		}
 		if d.Password == "" {
 			d.Password = old.Password
 		}

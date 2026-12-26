@@ -180,3 +180,45 @@ type Clash struct {
 	UploadTotal      int64   `json:"upload_total"`
 	DownloadTotal    int64   `json:"download_total"`
 }
+
+type Switch struct {
+	SysName    string  `json:"sys_name"`
+	SysDescr   string  `json:"sys_descr"`
+	UptimeSec  int64   `json:"uptime_sec"`
+	PoeTotalW  float64 `json:"poe_total_w"`
+	Interfaces []Port  `json:"interfaces"`
+}
+type Port struct {
+	Index     int     `json:"index"`
+	Name      string  `json:"name"`
+	Alias     string  `json:"alias"`
+	Type      string  `json:"type"`
+	Running   bool    `json:"running"`
+	SpeedMbps uint64  `json:"speed_mbps"`
+	RxBps     float64 `json:"rx_bps"`
+	TxBps     float64 `json:"tx_bps"`
+	RxBytes   uint64  `json:"rx_bytes"`
+	TxBytes   uint64  `json:"tx_bytes"`
+	PoeW      float64 `json:"poe_w"`
+}
+type Zone struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	SortOrder int    `json:"sort_order"`
+}
+type Placement struct {
+	DeviceID   string `json:"device_id"`
+	ZoneID     string `json:"zone_id"`
+	ParentID   string `json:"parent_id"`
+	UplinkPort string `json:"uplink_port"`
+}
+type Layout struct {
+	Zones      []Zone      `json:"zones"`
+	Placements []Placement `json:"placements"`
+}
+type Preference struct {
+	Name   string `json:"name"`
+	Alias  string `json:"alias"`
+	Pinned bool   `json:"pinned"`
+	Hidden bool   `json:"hidden"`
+}

@@ -1,11 +1,6 @@
 package dev.pom.ui
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.foundation.background
-import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -30,26 +25,7 @@ import kotlinx.coroutines.flow.filter
     }
 }
 
-@Composable private fun RowScope.Kpi(title: String, value: String, color: Color, icon: ImageVector, detail: String) {
-    val s = LocalPomStyle.current
-    Surface(Modifier.weight(1f), shape = s.shape, color = s.card, border = s.outline) {
-        Column(Modifier.padding(s.padding), verticalArrangement = Arrangement.spacedBy(s.gap * .5f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(icon, null, Modifier.size(24.dp).background(s.inset, s.inner).padding(4.dp), tint = color)
-                Spacer(Modifier.width(6.dp))
-                Text(title, style = MaterialTheme.typography.labelLarge, color = s.muted)
-            }
-            Figure(value, color)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(6.dp).background(color, androidx.compose.foundation.shape.CircleShape))
-                Spacer(Modifier.width(6.dp))
-                Text(detail, style = MaterialTheme.typography.labelMedium, color = s.muted)
-            }
-        }
-    }
-}
-
-@Composable fun OverviewScreen(data: Overview, open: (Device) -> Unit) {
+@Composable fun OverviewScreen(data: Overview, topology: Topology?, open: (Device) -> Unit) {
     val s = data.summary
     val style = LocalPomStyle.current
     val c = LocalConsole.current
@@ -61,20 +37,18 @@ import kotlinx.coroutines.flow.filter
     }
     Page {
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(style.gap)) {
-                Kpi("在线设备", "${s.devicesOnline}/${s.devicesTotal}",
-                    if (s.devicesOnline == s.devicesTotal) successColor() else warningColor(),
-                    Icons.Default.CheckCircle, "共 ${s.devicesTotal} 台设备")
-                Kpi("活跃告警", s.alertsCount.toString(), if (s.alertsCount == 0) successColor() else style.danger,
-                    Icons.Default.Warning, if (s.alertsCount == 0) "暂无告警" else "待处理")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("在线  ${s.devicesOnline} / ${s.devicesTotal}", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                Badge("活跃告警  ${s.alertsCount}", s.alertsCount == 0)
             }
         }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(style.gap)) {
-                Kpi("PVE 节点", s.nodesTotal.toString(), style.accent, Icons.Default.Home, "集群节点总数")
-                Kpi("VM / LXC", "${s.vmTotal}/${s.lxcTotal}", style.upload,
-                    Icons.Default.Share, "虚拟机 / 容器")
-            }
+        val hosts = topology?.nodes.orEmpty()
+        items(data.devices, key = { it.id }) { d ->
+            val host = hosts.find { it.id == d.id }
+            DeviceCard(d, host, hosts.count { it.parent == d.id }) { open(d) }
+        }
+        if (s.nodesTotal > 0) item {
+            Text("PVE  ${s.nodesTotal} 节点    ·    ${s.vmTotal} VM    ·    ${s.lxcTotal} LXC", color = style.muted)
         }
         if (data.devices.any { it.type == "truenas" }) item {
             Badge(if (s.truenasHealthy) "TrueNAS 健康" else "TrueNAS 异常", s.truenasHealthy)
@@ -85,22 +59,6 @@ import kotlinx.coroutines.flow.filter
                 if (ids.size > 1) Choices(ids, id.orEmpty()) { id = it }
                 val series = samples
                 key(id) { Chart(series.map { val v = it.value.down ?: 0.0; Point(it.ts, v, v, v) }, "B/s", series.map { it.value.up ?: 0.0 }) }
-            }
-        }
-        item { Text("设备一览  ·  ${data.devices.size}", style = MaterialTheme.typography.titleMedium) }
-        items(data.devices, key = { it.id }) { d ->
-            Surface(onClick = { open(d) }, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.surfaceContainer, border = style.outline) {
-                Row(Modifier.padding(style.padding), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Column(Modifier.weight(1f)) {
-                        Text(d.name, style = MaterialTheme.typography.titleSmall)
-                        Pill(d.type.uppercase(), style.muted)
-                        if (d.error.isNotBlank()) Text(d.error, color = style.danger, style = MaterialTheme.typography.bodySmall)
-                    }
-                    if (d.online) Latency(d.latencyMs, zeroIsTimeout = false)
-                    Badge(if (d.online) "在线" else "离线", d.online)
-                }
             }
         }
         item { AlertHistory(4, s.alertsCount) }

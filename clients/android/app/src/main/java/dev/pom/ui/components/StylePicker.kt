@@ -26,7 +26,7 @@ import dev.pom.core.*
                 }
             }
         }
-        StylePreset.entries.chunked(2).forEach { pair ->
+        (listOf(listOf(StylePreset.UNIFI)) + StylePreset.entries.drop(1).chunked(2)).forEach { pair ->
             Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(s.gap)) {
                 pair.forEach { preset ->
                     val preview = remember(preset, s.dark) { pomStyle(preset, s.dark) }
@@ -49,7 +49,7 @@ import dev.pom.core.*
                                 }
                             }
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(preset.label, Modifier.weight(1f), color = preview.text, style = MaterialTheme.typography.labelMedium)
+                                Text(preset.label + if (preset == StylePreset.UNIFI) " · 推荐" else "", Modifier.weight(1f), color = preview.text, style = MaterialTheme.typography.labelMedium)
                                 if (active) Icon(Icons.Default.Check, "已选中", Modifier.size(16.dp), tint = preview.accent)
                             }
                         }

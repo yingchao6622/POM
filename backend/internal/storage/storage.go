@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"log"
 	"os"
@@ -40,6 +41,10 @@ func Open(path string) (*Store, error) {
  id TEXT PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL, url TEXT NOT NULL,
  username TEXT NOT NULL, password TEXT NOT NULL, token TEXT NOT NULL, api_key TEXT NOT NULL,
  insecure_skip_verify INTEGER NOT NULL, enabled INTEGER NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+ CREATE TABLE IF NOT EXISTS demo_topology(id INTEGER PRIMARY KEY CHECK(id=1), layout TEXT NOT NULL,prefs TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS zones(id TEXT PRIMARY KEY,name TEXT NOT NULL,sort_order INTEGER NOT NULL);
+ CREATE TABLE IF NOT EXISTS device_placements(device_id TEXT PRIMARY KEY,zone_id TEXT NOT NULL,parent_id TEXT NOT NULL,uplink_port TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS interface_prefs(device_id TEXT,name TEXT,alias TEXT NOT NULL,pinned INTEGER NOT NULL,hidden INTEGER NOT NULL,PRIMARY KEY(device_id,name));
  CREATE TABLE IF NOT EXISTS deleted_devices(id TEXT PRIMARY KEY);
  CREATE TABLE IF NOT EXISTS metrics_raw(device_id TEXT, metric TEXT, ts INTEGER,value REAL,done INTEGER DEFAULT 0);
  CREATE INDEX IF NOT EXISTS raw_lookup ON metrics_raw(device_id,metric,ts);
@@ -53,6 +58,15 @@ func Open(path string) (*Store, error) {
 	if _, e = db.Exec(schema); e != nil {
 		db.Close()
 		return nil, errors.New("open sqlite " + path + ": " + e.Error())
+	}
+	var present int
+	e = db.QueryRow("SELECT count(*) FROM pragma_table_info('devices') WHERE name='snmp'").Scan(&present)
+	if e == nil && present == 0 {
+		_, e = db.Exec("ALTER TABLE devices ADD COLUMN snmp TEXT NOT NULL DEFAULT '{}'")
+	}
+	if e != nil {
+		db.Close()
+		return nil, e
 	}
 	return &Store{db}, nil
 }
@@ -179,12 +193,13 @@ func (s *Store) Alerts(limit int) ([]model.Alert, error) {
 	return out, rows.Err()
 }
 
-const deviceColumns = "id,name,type,url,username,password,token,api_key,insecure_skip_verify,enabled"
-const insertDevice = "INSERT INTO devices(" + deviceColumns + ",created_at,updated_at) SELECT ?,?,?,?,?,?,?,?,?,?,?,?"
+const deviceColumns = "id,name,type,url,username,password,token,api_key,insecure_skip_verify,enabled,snmp"
+const insertDevice = "INSERT INTO devices(" + deviceColumns + ",created_at,updated_at) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?"
 
 func deviceArgs(d config.Device) []any {
 	now := time.Now().UnixMilli()
-	return []any{d.ID, d.Name, d.Type, d.URL, d.Username, d.Password, d.Token, d.APIKey, d.Insecure, d.IsEnabled(), now, now}
+	raw, _ := json.Marshal(d.SNMP)
+	return []any{d.ID, d.Name, d.Type, d.URL, d.Username, d.Password, d.Token, d.APIKey, d.Insecure, d.IsEnabled(), string(raw), now, now}
 }
 
 // LoadDevices seeds only new IDs. A deletion must survive a restart with the same YAML.
@@ -207,7 +222,11 @@ func (s *Store) LoadDevices(seed []config.Device) ([]config.Device, error) {
 	var devices []config.Device
 	for rows.Next() {
 		var d config.Device
-		if err = rows.Scan(&d.ID, &d.Name, &d.Type, &d.URL, &d.Username, &d.Password, &d.Token, &d.APIKey, &d.Insecure, &d.Enabled); err != nil {
+		var raw string
+		if err = rows.Scan(&d.ID, &d.Name, &d.Type, &d.URL, &d.Username, &d.Password, &d.Token, &d.APIKey, &d.Insecure, &d.Enabled, &raw); err != nil {
+			return nil, err
+		}
+		if err = json.Unmarshal([]byte(raw), &d.SNMP); err != nil {
 			return nil, err
 		}
 		if err = d.Validate(); err != nil {
@@ -223,7 +242,7 @@ func (s *Store) LoadDevices(seed []config.Device) ([]config.Device, error) {
 
 func (s *Store) SaveDevice(d config.Device) error {
 	_, err := s.Exec(insertDevice+` ON CONFLICT(id) DO UPDATE SET
- name=excluded.name,type=excluded.type,url=excluded.url,username=excluded.username,
+ snmp=excluded.snmp,name=excluded.name,type=excluded.type,url=excluded.url,username=excluded.username,
  password=excluded.password,token=excluded.token,api_key=excluded.api_key,
  insecure_skip_verify=excluded.insecure_skip_verify,enabled=excluded.enabled,updated_at=excluded.updated_at`, deviceArgs(d)...)
 	return err
@@ -237,6 +256,11 @@ func (s *Store) DeleteDevice(id string) error {
 	defer tx.Rollback()
 	if _, err = tx.Exec("INSERT OR IGNORE INTO deleted_devices(id) VALUES(?)", id); err != nil {
 		return err
+	}
+	for _, q := range []string{"DELETE FROM device_placements WHERE device_id=?", "DELETE FROM interface_prefs WHERE device_id=?", "UPDATE device_placements SET parent_id='',uplink_port='' WHERE parent_id=?"} {
+		if _, err = tx.Exec(q, id); err != nil {
+			return err
+		}
 	}
 	if _, err = tx.Exec("DELETE FROM devices WHERE id=?", id); err != nil {
 		return err
