@@ -26,7 +26,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("已启用 ${devices.count { it.enabled }} / ${devices.size}", Modifier.weight(1f))
-                    Button({ editor = DeviceConfig("", "pve", "") }, enabled = !c.busy) { Text("新增设备") }
+                    Button({ editor = DeviceConfig("", "pve", "") }, shape = LocalPomStyle.current.inner, enabled = !c.busy) { Text("新增设备") }
                 }
             }
             if (devices.isEmpty()) item { Text("暂无已保存的设备。模拟设备不会出现在这里。") }
@@ -34,7 +34,10 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
                 val busy = testing[d.id] == true
                 Panel(d.name.ifBlank { d.id }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("${d.type.uppercase()}  ·  ${d.id}", Modifier.weight(1f))
+                        Column(Modifier.weight(1f)) {
+                            Pill(d.type.uppercase(), LocalPomStyle.current.accent)
+                            Text(d.id, style = MaterialTheme.typography.bodySmall, color = LocalPomStyle.current.muted)
+                        }
                         Text(if (d.enabled) "已启用" else "已停用")
                         Switch(d.enabled, { enabled ->
                             c.run { updateDevice(d.copy(enabled = enabled)) }
@@ -52,7 +55,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
                         if (it.error.isNotBlank()) Text(it.error, color = MaterialTheme.colorScheme.error)
                     }
                     if (!busy && !c.busy) Strip {
-                        OutlinedButton({
+                        FilledTonalButton({
                             testing[d.id] = true
                             results.remove(d.id)
                             failures.remove(d.id)
@@ -104,7 +107,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
     AlertDialog(onDismissRequest = { if (!saving) dismiss() },
         title = { Text(if (editing) "编辑设备" else "新增设备") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(LocalPomStyle.current.gap)) {
                 Box {
                     var expanded by remember { mutableStateOf(false) }
                     OutlinedButton({ expanded = true }, Modifier.fillMaxWidth(), enabled = !saving) {

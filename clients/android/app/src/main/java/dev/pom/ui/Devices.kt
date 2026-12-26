@@ -28,7 +28,11 @@ private val actions = mapOf("启动" to "start", "关机" to "shutdown", "重启
         Page {
             item {
                 Panel("集群  /  ${nodes.count { it.status == "online" }} / ${nodes.size} 节点在线") {
-                    Text("${guests.count { it.type == "qemu" }} VM   ·   ${guests.count { it.type == "lxc" }} LXC   ·   ${guests.count { it.status == "running" }} 运行中")
+                    Strip {
+                        Pill("${guests.count { it.type == "qemu" }} VM", LocalPomStyle.current.download)
+                        Pill("${guests.count { it.type == "lxc" }} LXC", LocalPomStyle.current.upload)
+                        Pill("${guests.count { it.status == "running" }} 运行中", successColor())
+                    }
                     Usage("内存", nodes.sumOf { it.memUsed }, nodes.sumOf { it.memTotal })
                     Choices(listOf("全部") + nodes.map { it.name }, node) { node = it }
                 }
@@ -76,7 +80,11 @@ private val actions = mapOf("启动" to "start", "关机" to "shutdown", "重启
         Page {
             item {
                 Panel("${nas.hostname}  /  ${nas.version}") {
-                    Text("运行 ${duration(nas.uptimeSec)}")
+                    Strip {
+                        Pill("${nas.pools.count { it.healthy }}/${nas.pools.size} 池健康",
+                            if (nas.pools.all { it.healthy }) successColor() else warningColor())
+                        Text("运行 ${duration(nas.uptimeSec)}", style = MaterialTheme.typography.bodySmall)
+                    }
                     Meter("CPU", nas.cpuPct)
                     Usage("内存", nas.memUsed, nas.memTotal)
                 }
@@ -109,7 +117,7 @@ private val actions = mapOf("启动" to "start", "关机" to "shutdown", "重启
     val tabs = listOf("mikrotik", "openwrt")
     var tab by remember { mutableIntStateOf(tabs.indexOf(devices.find { it.id == initial }?.type
         ?: devices.firstOrNull { it.type in tabs }?.type).coerceAtLeast(0)) }
-    TabRow(tab) {
+    TabRow(tab, containerColor = LocalPomStyle.current.background, contentColor = LocalPomStyle.current.accent) {
         listOf("MikroTik v7", "OpenWrt").forEachIndexed { i, name ->
             Tab(tab == i, { tab = i }, text = { Text(name) })
         }
@@ -144,14 +152,18 @@ private val actions = mapOf("启动" to "start", "关机" to "shutdown", "重启
         item { header() }
         item {
             Panel("接口合计") {
-                Text("↓ ${rate(live?.rx ?: interfaces.sumOf { it.rxBps })}    ↑ ${rate(live?.tx ?: interfaces.sumOf { it.txBps })}")
+                RatePair(live?.rx ?: interfaces.sumOf { it.rxBps }, live?.tx ?: interfaces.sumOf { it.txBps })
             }
         }
         items(interfaces) { nic ->
             Panel("${nic.name}  /  ${nic.type}") {
                 Badge(if (nic.disabled) "禁用" else if (nic.running) "运行中" else "未连接", nic.running && !nic.disabled)
-                Text("↓ ${rate(nic.rxBps)}    ↑ ${rate(nic.txBps)}")
-                Text("收 ${bytes(nic.rxBytes)}   发 ${bytes(nic.txBytes)}   断链 ${nic.linkDowns}")
+                RatePair(nic.rxBps, nic.txBps)
+                Strip {
+                    Text("收 ${bytes(nic.rxBytes)}", style = MaterialTheme.typography.bodySmall)
+                    Text("发 ${bytes(nic.txBytes)}", style = MaterialTheme.typography.bodySmall)
+                    Pill("断链 ${nic.linkDowns}", if (nic.linkDowns > 0) warningColor() else LocalPomStyle.current.muted)
+                }
             }
         }
         item { HistoryPanel(id, listOf("net_rx_bps", "net_tx_bps", "temp_c") + interfaces.flatMap {

@@ -23,7 +23,7 @@ import kotlinx.coroutines.flow.filter
     LaunchedEffect(id) {
         c.ws.logs.filter { it.id == id }.collect { logs = listOf(it) + logs.take(299) }
     }
-    Box(Modifier.padding(horizontal = 16.dp)) { Choices(tabs, tab) { tab = it } }
+    Box(Modifier.padding(horizontal = LocalPomStyle.current.padding)) { Choices(tabs, tab) { tab = it } }
     when (tab) {
         "策略" -> Strategies(id)
         "连接" -> ActiveConnections(id)
@@ -49,8 +49,8 @@ import kotlinx.coroutines.flow.filter
     Load(id, live = true, fetch = { clash(id) }) { status ->
         val modes = mapOf("rule" to "规则", "global" to "全局", "direct" to "直连")
         Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+            border = LocalPomStyle.current.outline) {
+            Column(Modifier.fillMaxWidth().padding(LocalPomStyle.current.padding),
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                     modes.keys.forEachIndexed { i, mode ->
@@ -61,12 +61,7 @@ import kotlinx.coroutines.flow.filter
                         }
                     }
                 }
-                Row {
-                    Text("↓ ${rate(traffic?.down ?: status.downBps)}", Modifier.weight(1f),
-                        color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium)
-                    Text("↑ ${rate(traffic?.up ?: status.upBps)}", Modifier.weight(1f),
-                        color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.titleMedium)
-                }
+                RatePair(traffic?.down ?: status.downBps, traffic?.up ?: status.upBps)
                 HorizontalDivider()
                 Strip {
                     Text("${status.connectionsCount} 连接", style = MaterialTheme.typography.labelLarge)
@@ -84,7 +79,10 @@ import kotlinx.coroutines.flow.filter
     var delays by remember { mutableStateOf(emptyMap<String, Int>()) }
     var testing by remember { mutableStateOf<String?>(null) }
     val feedback = remember { mutableStateMapOf<String, String>() }
-    val columns = (LocalConfiguration.current.screenWidthDp / 165).coerceIn(2, 5)
+    val style = LocalPomStyle.current
+    val screen = LocalConfiguration.current
+    val available = screen.screenWidthDp - (if (screen.screenWidthDp >= 700) 80 else 0) - style.padding.value * 2
+    val columns = (available / (158 * screen.fontScale.coerceAtLeast(1f))).toInt().coerceIn(1, 5)
     Load(id, fetch = { proxies(id) }) { proxies ->
         val groups = proxies.filterValues { it.all.isNotEmpty() }
         val name = group.takeIf { it in groups } ?: groups.keys.firstOrNull().orEmpty()
@@ -120,21 +118,21 @@ import kotlinx.coroutines.flow.filter
                 }
             }
             items(nodes.chunked(columns)) { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(style.gap)) {
                     row.forEach { node ->
                         val proxy = proxies[node]
                         val ms = delays[node] ?: proxy?.history?.lastOrNull()?.delay
                         val selected = current?.now == node
                         val colors = MaterialTheme.colorScheme
                         Card(onClick = { c.run { select(id, name, node) } }, modifier = Modifier.weight(1f),
-                            enabled = current != null && !c.busy,
-                            border = if (selected) BorderStroke(2.dp, colors.primary) else BorderStroke(1.dp, colors.outlineVariant),
+                            enabled = current != null && !c.busy, shape = style.shape,
+                            border = if (selected) BorderStroke(2.dp, colors.primary) else style.outline,
                             colors = CardDefaults.cardColors(containerColor = if (selected)
                                 MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer)) {
-                            Column(Modifier.padding(12.dp)) {
-                                Text(node, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                if (selected) Text("✓ 已选中", color = colors.primary, style = MaterialTheme.typography.labelMedium)
-                                Text(proxy?.type.orEmpty(), style = MaterialTheme.typography.labelSmall)
+                            Column(Modifier.padding(style.gap)) {
+                                Text(node, style = MaterialTheme.typography.titleSmall, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text((if (selected) "✓ 已选中 · " else "") + proxy?.type.orEmpty(),
+                                    color = if (selected) style.accent else style.muted, style = MaterialTheme.typography.labelMedium)
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Box(Modifier.weight(1f)) { Latency(ms?.toLong()) }
                                     TextButton({ c.run("测速完成") { delays = delays + (node to delayNode(id, node)) } },

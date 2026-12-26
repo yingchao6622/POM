@@ -1,7 +1,10 @@
 package dev.pom.ui
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -19,7 +22,7 @@ import kotlinx.coroutines.flow.filter
     var choice by remember(initial) { mutableStateOf(initial) }
     val device = devices.find { it.id == choice } ?: devices.firstOrNull()
     if (device == null) { Text("暂无设备", Modifier.padding(16.dp)); return }
-    Box(Modifier.padding(horizontal = 16.dp)) {
+    Box(Modifier.padding(horizontal = LocalPomStyle.current.padding)) {
         Choices(devices.map { it.id }, device.id) { choice = it }
     }
     key(device.id) {
@@ -27,19 +30,28 @@ import kotlinx.coroutines.flow.filter
     }
 }
 
-@Composable private fun RowScope.Kpi(title: String, value: String, color: Color) {
-    Surface(Modifier.weight(1f), shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
-        Column(Modifier.padding(14.dp)) {
-            Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(value, style = MaterialTheme.typography.headlineSmall, color = color)
+@Composable private fun RowScope.Kpi(title: String, value: String, color: Color, icon: ImageVector, detail: String) {
+    val s = LocalPomStyle.current
+    Surface(Modifier.weight(1f), shape = s.shape, color = s.card, border = s.outline) {
+        Column(Modifier.padding(s.padding), verticalArrangement = Arrangement.spacedBy(s.gap * .5f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(icon, null, Modifier.size(24.dp).background(s.inset, s.inner).padding(4.dp), tint = color)
+                Spacer(Modifier.width(6.dp))
+                Text(title, style = MaterialTheme.typography.labelLarge, color = s.muted)
+            }
+            Figure(value, color)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(6.dp).background(color, androidx.compose.foundation.shape.CircleShape))
+                Spacer(Modifier.width(6.dp))
+                Text(detail, style = MaterialTheme.typography.labelMedium, color = s.muted)
+            }
         }
     }
 }
 
 @Composable fun OverviewScreen(data: Overview, open: (Device) -> Unit) {
     val s = data.summary
+    val style = LocalPomStyle.current
     val c = LocalConsole.current
     val ids = data.devices.filter { it.type == "openclash" }.map { it.id }
     var id by remember(ids) { mutableStateOf(ids.firstOrNull()) }
@@ -49,16 +61,19 @@ import kotlinx.coroutines.flow.filter
     }
     Page {
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Kpi("在线设备", "${s.devicesOnline} / ${s.devicesTotal}",
-                    if (s.devicesOnline == s.devicesTotal) successColor() else warningColor())
-                Kpi("活跃告警", s.alertsCount.toString(), if (s.alertsCount == 0) successColor() else MaterialTheme.colorScheme.error)
+            Row(horizontalArrangement = Arrangement.spacedBy(style.gap)) {
+                Kpi("在线设备", "${s.devicesOnline}/${s.devicesTotal}",
+                    if (s.devicesOnline == s.devicesTotal) successColor() else warningColor(),
+                    Icons.Default.CheckCircle, "共 ${s.devicesTotal} 台设备")
+                Kpi("活跃告警", s.alertsCount.toString(), if (s.alertsCount == 0) successColor() else style.danger,
+                    Icons.Default.Warning, if (s.alertsCount == 0) "暂无告警" else "待处理")
             }
         }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Kpi("PVE 节点", s.nodesTotal.toString(), MaterialTheme.colorScheme.primary)
-                Kpi("VM / LXC", "${s.vmTotal} / ${s.lxcTotal}", MaterialTheme.colorScheme.tertiary)
+            Row(horizontalArrangement = Arrangement.spacedBy(style.gap)) {
+                Kpi("PVE 节点", s.nodesTotal.toString(), style.accent, Icons.Default.Home, "集群节点总数")
+                Kpi("VM / LXC", "${s.vmTotal}/${s.lxcTotal}", style.upload,
+                    Icons.Default.Share, "虚拟机 / 容器")
             }
         }
         if (data.devices.any { it.type == "truenas" }) item {
@@ -66,30 +81,22 @@ import kotlinx.coroutines.flow.filter
         }
         if (ids.isNotEmpty()) item {
             Panel("OpenClash   ·   ${s.openclashMode.uppercase()}") {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    for ((label, speed, color) in listOf(
-                        Triple("↓ 总下载", s.openclashDownBps, MaterialTheme.colorScheme.primary),
-                        Triple("↑ 总上传", s.openclashUpBps, MaterialTheme.colorScheme.tertiary))) {
-                        Column(Modifier.weight(1f)) {
-                            Text("$label  ${rate(speed).substringAfter(' ')}", style = MaterialTheme.typography.labelMedium)
-                            Text(rate(speed).substringBefore(' '), color = color, style = MaterialTheme.typography.headlineMedium)
-                        }
-                    }
-                }
+                RatePair(s.openclashDownBps, s.openclashUpBps)
                 if (ids.size > 1) Choices(ids, id.orEmpty()) { id = it }
                 val series = samples
                 key(id) { Chart(series.map { val v = it.value.down ?: 0.0; Point(it.ts, v, v, v) }, "B/s", series.map { it.value.up ?: 0.0 }) }
             }
         }
+        item { Text("设备一览  ·  ${data.devices.size}", style = MaterialTheme.typography.titleMedium) }
         items(data.devices, key = { it.id }) { d ->
             Surface(onClick = { open(d) }, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.surfaceContainer, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
-                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically,
+                color = MaterialTheme.colorScheme.surfaceContainer, border = style.outline) {
+                Row(Modifier.padding(style.padding), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Column(Modifier.weight(1f)) {
-                        Text(d.name)
-                        Text(d.type, style = MaterialTheme.typography.labelSmall)
-                        if (d.error.isNotBlank()) Text(d.error)
+                        Text(d.name, style = MaterialTheme.typography.titleSmall)
+                        Pill(d.type.uppercase(), style.muted)
+                        if (d.error.isNotBlank()) Text(d.error, color = style.danger, style = MaterialTheme.typography.bodySmall)
                     }
                     if (d.online) Latency(d.latencyMs, zeroIsTimeout = false)
                     Badge(if (d.online) "在线" else "离线", d.online)
@@ -113,12 +120,13 @@ import kotlinx.coroutines.flow.filter
     }
 }
 
-@Composable fun SettingsScreen(config: Settings, saved: Boolean, warning: String, theme: String,
-                               change: (String) -> Unit, save: suspend (Settings) -> Unit) {
+@Composable fun SettingsScreen(config: Settings, saved: Boolean, warning: String, appearance: Appearance, choose: (StylePreset) -> Unit,
+                               change: (Appearance) -> Unit, save: suspend (Settings) -> Unit) {
     val c = LocalConsole.current
     var address by remember { mutableStateOf(config.address) }
     var token by remember { mutableStateOf(config.token) }
     Page {
+        item { StylePicker(appearance, choose, change) }
         item {
             Panel("后端连接") {
                 if (warning.isNotEmpty()) Text(warning)
@@ -137,7 +145,6 @@ import kotlinx.coroutines.flow.filter
                 }
             }
         }
-        item { Panel("外观") { Choices(listOf("跟随系统", "深色", "浅色"), theme, change) } }
         if (saved) {
             item { OutlinedButton({ c.run("测试通知已提交") { notifyTest() } }) { Text("向已保存的后端发送测试通知") } }
             item { AlertHistory(50) }

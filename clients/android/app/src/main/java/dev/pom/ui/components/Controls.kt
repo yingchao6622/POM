@@ -3,7 +3,7 @@ package dev.pom.ui.components
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -71,28 +71,39 @@ fun <T : Any> Load(key: Any, live: Boolean = false, fetch: suspend ApiClient.() 
 }
 
 @Composable fun Page(content: LazyListScope.() -> Unit) {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(LocalPomStyle.current.padding),
+        verticalArrangement = Arrangement.spacedBy(LocalPomStyle.current.gap), content = content)
 }
 
 @Composable fun Panel(title: String, body: @Composable ColumnScope.() -> Unit) {
-    Card(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+    val s = LocalPomStyle.current
+    Surface(Modifier.fillMaxWidth(), shape = s.shape, border = s.outline, color = s.card) {
+        Column(Modifier.padding(s.padding), verticalArrangement = Arrangement.spacedBy(s.gap * .8f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(3.dp, 15.dp).background(s.accent, s.inner))
+                Spacer(Modifier.width(8.dp))
+                Text(title, style = MaterialTheme.typography.titleMedium, color = s.text)
+            }
             body()
         }
     }
 }
 
 @Composable fun Strip(body: @Composable RowScope.() -> Unit) {
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp),
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(LocalPomStyle.current.gap * .75f),
         verticalAlignment = Alignment.CenterVertically, content = body)
 }
 
+@Composable fun ChoiceChip(selected: Boolean, click: () -> Unit, label: @Composable () -> Unit) {
+    val s = LocalPomStyle.current
+    FilterChip(selected, click, label, shape = s.inner,
+        border = if (selected) BorderStroke(1.dp, s.accent) else s.outline,
+        colors = FilterChipDefaults.filterChipColors(containerColor = s.card, labelColor = s.muted,
+            selectedContainerColor = s.selected, selectedLabelColor = s.text))
+}
+
 @Composable fun Choices(options: List<String>, value: String, choose: (String) -> Unit) {
-    Strip { options.forEach { FilterChip(value == it, { choose(it) }, { Text(it) }) } }
+    Strip { options.forEach { ChoiceChip(value == it, { choose(it) }, { Text(it) }) } }
 }
 
 @Composable fun Badge(label: String, ok: Boolean) {
@@ -100,8 +111,10 @@ fun <T : Any> Load(key: Any, live: Boolean = false, fetch: suspend ApiClient.() 
 }
 
 @Composable fun Pill(label: String, color: Color) {
-    Surface(shape = RoundedCornerShape(50), color = color.copy(alpha = .11f), contentColor = color) {
-        Text(label, Modifier.padding(9.dp, 4.dp), style = MaterialTheme.typography.labelMedium)
+    val s = LocalPomStyle.current
+    Surface(shape = s.inner, color = color.copy(alpha = .09f), contentColor = color,
+        border = if (s.vivid) BorderStroke(1.dp, color.copy(alpha = .6f)) else null) {
+        Text(label, Modifier.padding(8.dp, 4.dp), style = MaterialTheme.typography.labelMedium)
     }
 }
 
@@ -116,10 +129,47 @@ fun <T : Any> Load(key: Any, live: Boolean = false, fetch: suspend ApiClient.() 
 }
 
 @Composable fun Meter(label: String, pct: Double) {
-    Text("$label   ${number(pct)}%", style = MaterialTheme.typography.bodyMedium)
-    LinearProgressIndicator(progress = { (pct / 100).toFloat().coerceIn(0f, 1f) },
-        modifier = Modifier.fillMaxWidth(), color = if (pct > 90) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+    val s = LocalPomStyle.current
+    val color = when {
+        pct > 90 -> s.danger
+        pct >= 75 -> s.warning
+        else -> s.accent
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, Modifier.weight(1f).padding(end = 6.dp), style = MaterialTheme.typography.bodySmall, color = s.muted)
+            Text("${number(pct)}%", fontFamily = FontFamily.Monospace, color = color, style = MaterialTheme.typography.labelLarge)
+        }
+        LinearProgressIndicator(progress = { (pct / 100).toFloat().coerceIn(0f, 1f) },
+            modifier = Modifier.fillMaxWidth().height(if (s.industrial) 4.dp else 6.dp),
+            color = color, trackColor = s.inset, drawStopIndicator = {})
+    }
 }
+
+@Composable fun RatePair(down: Number, up: Number) {
+    val s = LocalPomStyle.current
+    Row(horizontalArrangement = Arrangement.spacedBy(s.gap)) {
+        for ((label, speed, color) in listOf(Triple("↓ 下载", down, s.download), Triple("↑ 上传", up, s.upload))) {
+            Column(Modifier.weight(1f).background(s.inset, s.inner).padding(s.gap * .75f)) {
+                val formatted = rate(speed)
+                Text("$label  ${formatted.substringAfter(' ')}", color = s.muted, style = MaterialTheme.typography.labelMedium)
+                Figure(formatted.substringBefore(' '), color, compact = true)
+            }
+        }
+    }
+}
+
+@Composable fun Figure(value: String, color: Color, compact: Boolean = false) {
+    val type = MaterialTheme.typography
+    val base = if (compact) type.headlineSmall else type.headlineMedium
+    BoxWithConstraints {
+        val fit = with(androidx.compose.ui.platform.LocalDensity.current) {
+            (maxWidth / (value.length.coerceAtLeast(1) * .64f)).toSp()
+        }
+        Text(value, color = color, style = base, fontSize = if (fit.value < base.fontSize.value) fit else base.fontSize, maxLines = 1)
+    }
+}
+
 @Composable fun Usage(label: String, used: Long, total: Long) {
     Meter("$label   ${bytes(used)} / ${bytes(total)}", if (total > 0) 100.0 * used / total else 0.0)
 }

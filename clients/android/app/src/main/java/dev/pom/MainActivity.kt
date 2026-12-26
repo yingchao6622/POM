@@ -36,9 +36,18 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val store = SettingsStore(this)
         setContent {
-            var theme by remember { mutableStateOf(store.theme) }
-            val dark = when (theme) { "深色" -> true; "浅色" -> false; else -> isSystemInDarkTheme() }
-            PomTheme(dark) {
+            var preset by remember { mutableStateOf(store.style) }
+            var appearance by remember { mutableStateOf(store.appearance) }
+            val dark = when (appearance) {
+                Appearance.DARK -> true
+                Appearance.LIGHT -> false
+                Appearance.SYSTEM -> isSystemInDarkTheme()
+            }
+            LaunchedEffect(dark) {
+                val bars = androidx.activity.SystemBarStyle.auto(0, 0) { dark }
+                enableEdgeToEdge(bars, bars)
+            }
+            PomTheme(preset, dark) {
                 var settings by remember { mutableStateOf<Settings?>(null) }
                 var ready by remember { mutableStateOf(false) }
                 var warning by remember { mutableStateOf("") }
@@ -58,10 +67,9 @@ class MainActivity : ComponentActivity() {
                     }
                     CompositionLocalProvider(LocalConsole provides c) {
                         Dashboard(settings != null) {
-                            SettingsScreen(config, settings != null, warning, theme, {
-                                theme = it
-                                store.theme = it
-                            }) { value ->
+                            SettingsScreen(config, settings != null, warning, appearance,
+                                { preset = it; store.style = it },
+                                { appearance = it; store.appearance = it }) { value ->
                                 withContext(Dispatchers.IO) { store.save(value) }
                                 PomWidgetProvider.publish(this@MainActivity, null)
                                 warning = ""
@@ -118,26 +126,34 @@ private val targets = mapOf("openclash" to 1, "pve" to 2, "truenas" to 3, "mikro
     }
     val wide = LocalConfiguration.current.screenWidthDp >= 700
     fun go(i: Int) { managing = false; selected = ""; page = i }
-    Scaffold(snackbarHost = { SnackbarHost(snack) }, bottomBar = {
-        if (!wide && saved) NavigationBar {
+    val style = LocalPomStyle.current
+    Scaffold(containerColor = style.background, snackbarHost = { SnackbarHost(snack) }, bottomBar = {
+        if (!wide && saved) NavigationBar(containerColor = style.card, tonalElevation = 0.dp) {
             labels.forEachIndexed { i, name ->
-                NavigationBarItem(page == i, { go(i) }, { Icon(icons[i], name) }, label = { Text(name, maxLines = 1) })
+                NavigationBarItem(page == i, { go(i) }, { Icon(icons[i], name, Modifier.size(21.dp)) },
+                        colors = NavigationBarItemDefaults.colors(selectedIconColor = style.accent,
+                            selectedTextColor = style.accent, indicatorColor = style.selected,
+                            unselectedIconColor = style.muted, unselectedTextColor = style.muted), label = { Text(name, maxLines = 1) })
             }
         }
     }) { padding ->
         Row(Modifier.padding(padding).imePadding()) {
-            if (wide && saved) NavigationRail {
+            if (wide && saved) NavigationRail(containerColor = style.card) {
                 labels.forEachIndexed { i, name ->
-                    NavigationRailItem(page == i, { go(i) }, { Icon(icons[i], name) }, label = { Text(name) })
+                    NavigationRailItem(page == i, { go(i) }, { Icon(icons[i], name, Modifier.size(21.dp)) },
+                        colors = NavigationRailItemDefaults.colors(selectedIconColor = style.accent,
+                            selectedTextColor = style.accent, indicatorColor = style.selected,
+                            unselectedIconColor = style.muted, unselectedTextColor = style.muted), label = { Text(name) })
                 }
             }
             Column(Modifier.weight(1f)) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = style.padding), verticalAlignment = Alignment.CenterVertically) {
                     if (managing) IconButton({ managing = false }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") }
-                    Text(if (managing) "设备管理" else titles[page], Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
+                    Text(if (managing) "设备管理" else titles[page], Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                     if (saved) {
                         if (!managing && (page == 0 || page == 6)) {
-                            IconButton({ managing = true }) { Icon(Icons.AutoMirrored.Filled.List, "设备管理") }
+                            FilledTonalIconButton({ managing = true }) { Icon(Icons.AutoMirrored.Filled.List, "设备管理", tint = style.accent) }
+                            Spacer(Modifier.width(8.dp))
                         }
                         Badge(if (connected) "实时" else "重连中", connected)
                         IconButton({ c.refresh++ }) { Icon(Icons.Default.Refresh, "刷新") }
@@ -148,8 +164,8 @@ private val targets = mapOf("openclash" to 1, "pve" to 2, "truenas" to 3, "mikro
                 if (!managing && (page == 0 || page == 6)) {
                     FilledTonalButton(
                         onClick = { managing = true },
-                        enabled = saved,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                        enabled = saved, shape = style.shape,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = style.padding)
                     ) {
                         Icon(Icons.AutoMirrored.Filled.List, null)
                         Spacer(Modifier.width(8.dp))

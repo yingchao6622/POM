@@ -65,8 +65,8 @@ private val sorts = listOf("下载速率", "上传速率", "总下载", "总上�
         item {
             Panel("${shown.size} / ${rows.size} 连接") {
                 Strip {
-                    FilterChip(!closed, { closed = false }, { Text("活跃 ${history.active.size}") })
-                    FilterChip(closed, { closed = true }, { Text("已关闭 ${history.closed.size}") })
+                    ChoiceChip(!closed, { closed = false }, { Text("活跃 ${history.active.size}") })
+                    ChoiceChip(closed, { closed = true }, { Text("已关闭 ${history.closed.size}") })
                     TextButton({ paused = !paused }) { Text(if (paused) "恢复刷新" else "暂停刷新") }
                 }
                 if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
@@ -131,10 +131,10 @@ private val sorts = listOf("下载速率", "上传速率", "总下载", "总上�
                                   display: (String) -> String = { it }, select: (String) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.padding(end = 8.dp))
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            item { FilterChip(selected.isEmpty(), { select("") }, { Text("全部") }) }
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(LocalPomStyle.current.gap)) {
+            item { ChoiceChip(selected.isEmpty(), { select("") }, { Text("全部") }) }
             items(options, key = { it }) { value ->
-                FilterChip(selected == value, { select(value) }, { Text(display(value)) })
+                ChoiceChip(selected == value, { select(value) }, { Text(display(value)) })
             }
         }
     }
@@ -161,8 +161,8 @@ private fun endpoint(ip: String, port: String) =
         HorizontalDivider()
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("↓ ${rate(row.down)} · 累计 ${bytes(conn.download)}", color = MaterialTheme.colorScheme.primary)
-                Text("↑ ${rate(row.up)} · 累计 ${bytes(conn.upload)}", color = MaterialTheme.colorScheme.tertiary)
+                Text("↓ ${rate(row.down)} · 累计 ${bytes(conn.download)}", color = LocalPomStyle.current.download, style = MaterialTheme.typography.bodySmall)
+                Text("↑ ${rate(row.up)} · 累计 ${bytes(conn.upload)}", color = LocalPomStyle.current.upload, style = MaterialTheme.typography.bodySmall)
             }
             if (!closed) TextButton(disconnect, enabled = !LocalConsole.current.busy) {
                 Text("断开", color = MaterialTheme.colorScheme.error)

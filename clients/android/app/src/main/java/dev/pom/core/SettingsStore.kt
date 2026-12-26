@@ -13,12 +13,35 @@ import kotlinx.serialization.encodeToString
 @Serializable
 class Settings(val address: String = "http://10.0.2.2:8080", val token: String = "")
 
-class SettingsStore(context: Context) {
-    private val prefs = context.getSharedPreferences("pom", Context.MODE_PRIVATE)
+enum class StylePreset(val key: String, val label: String) {
+    LINEAR("linear", "Linear 极简工程"),
+    BENTO("bento", "Bento 便当盒"),
+    ZASHBOARD("zashboard", "Zashboard 极客"),
+    INDUSTRIAL("industrial", "工业高对比");
+
+    companion object {
+        fun parse(key: String?) = entries.find { it.key == key } ?: LINEAR
+    }
+}
+
+enum class Appearance(val key: String, val label: String) {
+    SYSTEM("system", "跟随系统"), LIGHT("light", "浅色"), DARK("dark", "深色");
+
+    companion object {
+        fun parse(key: String?) = entries.find { it.key == key || it.label == key } ?: SYSTEM
+    }
+}
+
+class SettingsStore internal constructor(private val prefs: android.content.SharedPreferences) {
+    constructor(context: Context) : this(context.getSharedPreferences("pom", Context.MODE_PRIVATE))
     private val alias = "pom.connection"
-    var theme: String
-        get() = prefs.getString("theme", null) ?: "跟随系统"
-        set(value) { prefs.edit().putString("theme", value).apply() }
+    var style: StylePreset
+        get() = StylePreset.parse(prefs.getString("style", null))
+        set(value) { prefs.edit().putString("style", value.key).apply() }
+
+    var appearance: Appearance
+        get() = Appearance.parse(prefs.getString("appearance", null) ?: prefs.getString("theme", null))
+        set(value) { prefs.edit().putString("appearance", value.key).apply() }
 
     private fun key(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
