@@ -144,8 +144,14 @@ func (a *snmpAdapter) Poll(ctx context.Context) (any, error) {
 	}
 	defer c.Conn.Close()
 	pkt, err := c.Get([]string{systemOID + "5.0", systemOID + "1.0", systemOID + "3.0"})
-	if err != nil || pkt.Error != g.NoError || len(pkt.Variables) != 3 {
-		return nil, errors.New("SNMP system query failed")
+	if err != nil {
+		return nil, errors.New("SNMP system query failed: " + err.Error())
+	}
+	if pkt.Error != g.NoError {
+		return nil, errors.New("SNMP system query failed: " + pkt.Error.String())
+	}
+	if len(pkt.Variables) != 3 {
+		return nil, errors.New("SNMP system query failed: unexpected response count")
 	}
 	v := pkt.Variables
 	ticks := g.ToBigInt(v[2].Value).Uint64()
