@@ -16,6 +16,33 @@ android {
         versionCode = 1
         versionName = "1.0"
     }
+    val ksPath = System.getenv("POM_KEYSTORE_PATH")
+    val ksPass = System.getenv("POM_KEYSTORE_PASSWORD")
+    val ksAlias = System.getenv("POM_KEY_ALIAS")
+    val ksKeyPass = System.getenv("POM_KEY_PASSWORD")
+    val hasFixedSigning = !ksPath.isNullOrBlank() &&
+        !ksPass.isNullOrBlank() &&
+        !ksAlias.isNullOrBlank() &&
+        !ksKeyPass.isNullOrBlank() &&
+        file(ksPath).exists()
+    if (hasFixedSigning) {
+        signingConfigs {
+            create("pomFixed") {
+                storeFile = file(ksPath!!)
+                storePassword = ksPass
+                keyAlias = ksAlias
+                keyPassword = ksKeyPass
+            }
+        }
+        buildTypes {
+            getByName("debug") {
+                signingConfig = signingConfigs.getByName("pomFixed")
+            }
+            getByName("release") {
+                signingConfig = signingConfigs.getByName("pomFixed")
+            }
+        }
+    }
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
