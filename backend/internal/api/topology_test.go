@@ -73,10 +73,28 @@ func TestSNMPAndLayout(t *testing.T) {
 	call := func(method, path, body string, status int) string { return callAPI(t, h, method, path, body, status) }
 	const v2 = `{"type":"snmp","url":"snmp://localhost","snmp":{"version":"v2c"`
 	const v3 = `{"type":"snmp","url":"udp://localhost:1161","snmp":{"version":"v3","username":"pom","auth_proto":"SHA256","priv_proto":"AES"`
-	call("POST", "devices", v2+`},"id":"bad"}`, 400)
-	call("POST", "devices", v3+`,"auth_pass":"private-auth"},"id":"bad"}`, 400)
+	badRequest := func(method, path, body, message string) {
+		t.Helper()
+		raw := call(method, path, body, 400)
+		var env model.Envelope
+		if json.Unmarshal([]byte(raw), &env) != nil || env.Error == nil || env.Error.Code != "BAD_REQUEST" || env.Error.Message != message {
+			t.Fatalf("want BAD_REQUEST %q, got %s", message, raw)
+		}
+	}
+	badRequest("POST", "devices", v2+`},"id":"bad"}`, "SNMP community is required")
+	badRequest("POST", "devices", v3+`,"priv_pass":"private-priv"},"id":"bad"}`, "invalid SNMP authentication settings")
+	badRequest("POST", "devices", v3+`,"auth_pass":"private-auth"},"id":"bad"}`, "invalid SNMP privacy settings")
+	badRequest("POST", "devices", `{"id":"a","type":"private-type","url":"https://lab","token":"private-token","password":"private-pass"}`, "unknown device type")
+	badRequest("POST", "devices", `{"private-key":"private-value"}`, "unknown JSON field")
+	badRequest("POST", "devices", `{"token":"private-token"`, "invalid JSON body")
+	badRequest("POST", "devices", `{"token":"`+strings.Repeat("X", 65536)+`"}`, "request body exceeds 65536 bytes")
+	badRequest("PUT", "topology", `{} {}`, "expected a single JSON object")
+	badRequest("PUT", "topology", `{"zones":"private-value"}`, "invalid JSON value type")
 	call("POST", "devices", v2+`,"community":"private-ro"},"id":"a"}`, 200)
 	call("POST", "devices", v3+`,"auth_pass":"private-auth","priv_pass":"private-priv"},"id":"b"}`, 200)
+	badRequest("PUT", "devices/a", `{"id":"b"}`, "device id does not match path")
+	badRequest("PUT", "devices/b", v3+`,"auth_pass":"short"}}`, "invalid SNMP authentication settings")
+	badRequest("PUT", "devices/a", `{"type":"snmp","url":"snmp://user:private-pass@sw"}`, "invalid device URL")
 	call("PUT", "devices/a", v2+`,"community":""}}`, 200)
 	call("PUT", "devices/b", v3+`,"auth_pass":""}}`, 200)
 	raw := call("GET", "devices/config", "", 200)
@@ -90,10 +108,21 @@ func TestSNMPAndLayout(t *testing.T) {
 		t.Fatal("credential persistence", e)
 	}
 	call("PUT", "topology", `{"zones":[{"id":"z","name":"机柜"}],"placements":[{"device_id":"a","zone_id":"z"},{"device_id":"b","parent_id":"a","uplink_port":"ge1"}]}`, 200)
-	for _, ps := range []string{`{"device_id":"a","parent_id":"a"}`, `{"device_id":"a","parent_id":"b"},{"device_id":"b","parent_id":"a"}`, `{"device_id":"b","zone_id":"missing"}`, `{"device_id":"a","parent_id":"unknown"}`} {
-		call("PUT", "topology", `{"zones":[],"placements":[`+ps+`]}`, 400)
+	for ps, message := range map[string]string{
+		`{"device_id":"a","parent_id":"a"}`:                                   "cycle detected",
+		`{"device_id":"a","parent_id":"b"},{"device_id":"b","parent_id":"a"}`: "cycle detected",
+		`{"device_id":"a"},{"device_id":"a"}`:                                 "duplicate device id",
+		`{"device_id":"b","zone_id":"missing"}`:                               "unknown zone id",
+		`{"device_id":"a","parent_id":"unknown"}`:                             "unknown parent id",
+		`{"device_id":"private-id"}`:                                          "unknown device id",
+	} {
+		badRequest("PUT", "topology", `{"zones":[],"placements":[`+ps+`]}`, message)
 	}
+	badRequest("PUT", "topology", `{"zones":[{"id":"z","name":"A"},{"id":"z","name":"B"}],"placements":[]}`, "duplicate zone id")
 	const path = "devices/a/interface-prefs"
+	badRequest("PUT", path, `{}`, "prefs array is required")
+	badRequest("PUT", path, `{"prefs":[{"name":" "}]}`, "interface name is required")
+	badRequest("PUT", path, `{"prefs":[{"name":"ge1"},{"name":"ge1"}]}`, "duplicate interface name")
 	call("PUT", path, `{"prefs":[{"name":"ge1","alias":"A","pinned":true}]}`, 200)
 	h = start()
 	raw = call("GET", "topology", "", 200)

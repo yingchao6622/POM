@@ -144,26 +144,33 @@ func Load(path string) (Config, error) {
 	seen := map[string]bool{}
 	for i := range c.Devices {
 		d := &c.Devices[i]
-		if seen[d.ID] || d.Validate() != nil {
-			return c, fmt.Errorf("invalid or duplicate device #%d", i)
+		if seen[d.ID] {
+			return c, fmt.Errorf("device #%d: duplicate device id", i)
+		}
+		if err := d.Validate(); err != nil {
+			return c, fmt.Errorf("device #%d: %w", i, err)
 		}
 		seen[d.ID] = true
 	}
 	return c, nil
 }
 
+// Validate 的错误会返回给客户端，不包含输入值或底层解析错误。
 func (d *Device) Validate() error {
 	if d.Type == "snmp" && !strings.Contains(d.URL, "://") {
 		d.URL = "snmp://" + d.URL
 	}
 	u, err := url.Parse(d.URL)
 	badID := strings.ContainsAny(d.ID, "/ \\#?\t\r\n") || d.ID == "" || d.ID == "." || d.ID == ".."
-	if badID || err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return fmt.Errorf("invalid URL or ID")
+	if badID {
+		return fmt.Errorf("invalid device id")
+	}
+	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return fmt.Errorf("invalid device URL")
 	}
 	snmpURL := d.Type == "snmp" && (u.Scheme == "snmp" || u.Scheme == "udp")
 	if !snmpURL && u.Scheme != "http" && u.Scheme != "https" {
-		return fmt.Errorf("invalid URL or ID")
+		return fmt.Errorf("invalid URL scheme")
 	}
 
 	if d.Name == "" {
@@ -182,7 +189,7 @@ func (d *Device) Validate() error {
 		return d.validateSNMP()
 	case "pve", "truenas", "mikrotik", "openwrt", "openclash":
 	default:
-		return fmt.Errorf("unknown device type %q", d.Type)
+		return fmt.Errorf("unknown device type")
 	}
 	return nil
 }
@@ -199,15 +206,21 @@ func (d *Device) validateSNMP() error {
 	}
 	a.AuthProto = strings.ToUpper(a.AuthProto)
 	a.PrivProto = strings.ToUpper(a.PrivProto)
-	if a.Version == "v2c" && strings.TrimSpace(a.Community) != "" {
+	if a.Version == "v2c" {
+		if strings.TrimSpace(a.Community) == "" {
+			return fmt.Errorf("SNMP community is required")
+		}
 		return nil
 	}
 	if a.PrivProto == "" {
 		a.PrivProto = "NONE"
 	}
 
-	if a.Version != "v3" || strings.TrimSpace(d.Username) == "" || len(d.Username) > 32 {
-		return fmt.Errorf("invalid SNMP version or username")
+	if a.Version != "v3" {
+		return fmt.Errorf("invalid SNMP version")
+	}
+	if strings.TrimSpace(d.Username) == "" || len(d.Username) > 32 {
+		return fmt.Errorf("invalid SNMP username")
 	}
 	if (a.AuthProto != "MD5" && a.AuthProto != "SHA" && a.AuthProto != "SHA256") || len(a.AuthPass) < 8 {
 		return fmt.Errorf("invalid SNMP authentication settings")

@@ -71,7 +71,9 @@ fun <T : Any> Load(key: Any, live: Boolean = false, fetch: suspend ApiClient.() 
 }
 
 @Composable fun Page(content: LazyListScope.() -> Unit) {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(LocalPomStyle.current.padding),
+    val inset = LocalPomStyle.current.padding
+    // Scaffold 已预留底栏和系统安全区，列表只需额外留白。
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(inset, inset, inset, inset + 16.dp),
         verticalArrangement = Arrangement.spacedBy(LocalPomStyle.current.gap), content = content)
 }
 

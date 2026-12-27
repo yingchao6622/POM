@@ -66,7 +66,10 @@ func New(token string, m *collector.Manager, s *storage.Store, a *alert.Engine, 
 				return
 			}
 			data, err := fn(r)
+			var validation collector.ValidationError
 			switch {
+			case errors.As(err, &validation):
+				fail(w, 400, "BAD_REQUEST", validation.Error())
 			case errors.Is(err, collector.ErrDuplicate):
 				fail(w, 409, "CONFLICT", err.Error())
 			case errors.Is(err, collector.ErrDemo):
@@ -79,16 +82,38 @@ func New(token string, m *collector.Manager, s *storage.Store, a *alert.Engine, 
 		})
 	}
 	manage("GET /api/v1/devices/config", func(*http.Request) (any, error) { return m.ListDevicesConfig(), nil })
-	decode := func(r *http.Request, d any) bool {
+	decode := func(r *http.Request, d any) error {
 		dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 65536))
 		dec.DisallowUnknownFields()
-		return dec.Decode(d) == nil && dec.Decode(new(any)) == io.EOF
+		err := dec.Decode(d)
+		if err == nil {
+			err = dec.Decode(new(any))
+			if err == io.EOF {
+				return nil
+			}
+			if err == nil {
+				return collector.ValidationError("expected a single JSON object")
+			}
+		}
+		// 解码错误可能含输入值或未知字段名，只返回固定提示。
+		var tooLarge *http.MaxBytesError
+		var wrongType *json.UnmarshalTypeError
+		switch {
+		case errors.As(err, &tooLarge):
+			return collector.ValidationError("request body exceeds 65536 bytes")
+		case errors.As(err, &wrongType):
+			return collector.ValidationError("invalid JSON value type")
+		case strings.HasPrefix(err.Error(), "json: unknown field "):
+			return collector.ValidationError("unknown JSON field")
+		default:
+			return collector.ValidationError("invalid JSON body")
+		}
 	}
 	manage("GET /api/v1/topology", func(*http.Request) (any, error) { return m.Topology() })
 	manage("PUT /api/v1/topology", func(r *http.Request) (any, error) {
 		var l model.Layout
-		if !decode(r, &l) {
-			return nil, collector.ErrInvalid
+		if err := decode(r, &l); err != nil {
+			return nil, err
 		}
 		return nil, m.SaveLayout(l)
 	})
@@ -97,8 +122,11 @@ func New(token string, m *collector.Manager, s *storage.Store, a *alert.Engine, 
 		var body struct {
 			Prefs []model.Preference `json:"prefs"`
 		}
-		if !decode(r, &body) || body.Prefs == nil {
-			return nil, collector.ErrInvalid
+		if err := decode(r, &body); err != nil {
+			return nil, err
+		}
+		if body.Prefs == nil {
+			return nil, collector.ValidationError("prefs array is required")
 		}
 		return m.Preferences(r.PathValue("id"), body.Prefs)
 	})
@@ -112,8 +140,8 @@ func New(token string, m *collector.Manager, s *storage.Store, a *alert.Engine, 
 	})
 	save := func(r *http.Request) (any, error) {
 		var d config.Device
-		if !decode(r, &d) {
-			return nil, collector.ErrInvalid
+		if err := decode(r, &d); err != nil {
+			return nil, err
 		}
 		return m.UpsertDevice(r.PathValue("id"), d)
 	}

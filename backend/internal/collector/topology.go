@@ -15,12 +15,17 @@ func (m *Manager) SaveLayout(l model.Layout) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if l.Zones == nil || l.Placements == nil {
-		return ErrInvalid
+		return ValidationError("zones and placements are required")
 	}
 	zones := map[string]bool{}
 	for _, z := range l.Zones {
-		if strings.TrimSpace(z.ID) == "" || strings.TrimSpace(z.Name) == "" || zones[z.ID] {
-			return ErrInvalid
+		switch {
+		case strings.TrimSpace(z.ID) == "":
+			return ValidationError("zone id is required")
+		case strings.TrimSpace(z.Name) == "":
+			return ValidationError("zone name is required")
+		case zones[z.ID]:
+			return ValidationError("duplicate zone id")
 		}
 		zones[z.ID] = true
 	}
@@ -31,8 +36,15 @@ func (m *Manager) SaveLayout(l model.Layout) error {
 	parents := map[string]string{}
 	for _, p := range l.Placements {
 		_, dup := parents[p.DeviceID]
-		if dup || !ids[p.DeviceID] || p.ZoneID != "" && !zones[p.ZoneID] || p.ParentID != "" && !ids[p.ParentID] {
-			return ErrInvalid
+		switch {
+		case dup:
+			return ValidationError("duplicate device id")
+		case !ids[p.DeviceID]:
+			return ValidationError("unknown device id")
+		case p.ZoneID != "" && !zones[p.ZoneID]:
+			return ValidationError("unknown zone id")
+		case p.ParentID != "" && !ids[p.ParentID]:
+			return ValidationError("unknown parent id")
 		}
 		parents[p.DeviceID] = p.ParentID
 	}
@@ -41,7 +53,7 @@ func (m *Manager) SaveLayout(l model.Layout) error {
 	for start := range parents {
 		for id := start; id != ""; id = parents[id] {
 			if seen[id] == start {
-				return ErrInvalid
+				return ValidationError("cycle detected")
 			}
 			if seen[id] != "" {
 				break
@@ -69,8 +81,11 @@ func (m *Manager) Preferences(id string, update []model.Preference) (M, error) {
 	if update != nil {
 		seen := map[string]bool{}
 		for _, p := range update {
-			if strings.TrimSpace(p.Name) == "" || seen[p.Name] {
-				return nil, ErrInvalid
+			if strings.TrimSpace(p.Name) == "" {
+				return nil, ValidationError("interface name is required")
+			}
+			if seen[p.Name] {
+				return nil, ValidationError("duplicate interface name")
 			}
 			seen[p.Name] = true
 		}
@@ -145,8 +160,10 @@ func routerSeconds(raw string) int64 {
 func summarize(d model.Device, v any, prefs []model.Preference) trafficSummary {
 	t := trafficSummary{Model: d.Name, Pinned: []M{}}
 	var interfaces []model.Interface
+	var isSwitch bool
 	switch x := v.(type) {
 	case model.Switch:
+		isSwitch = true
 		t.Model, t.Uptime, t.Power, t.ports = x.SysDescr, x.UptimeSec, x.PoeTotalW, x.Interfaces
 	case model.Router:
 		t.Model, t.Uptime, interfaces = x.BoardName, routerSeconds(x.Uptime), x.Interfaces
@@ -173,10 +190,12 @@ func summarize(d model.Device, v any, prefs []model.Preference) trafficSummary {
 	}
 	byName := map[string]model.Port{}
 	for _, p := range t.ports {
-		t.In += p.RxBytes
-		t.Out += p.TxBytes
-		t.Rx += p.RxBps
-		t.Tx += p.TxBps
+		if !isSwitch || !virtualSwitchPort(p) {
+			t.In += p.RxBytes
+			t.Out += p.TxBytes
+			t.Rx += p.RxBps
+			t.Tx += p.TxBps
+		}
 		if !d.Online {
 			p.Running = false
 			p.RxBps = 0

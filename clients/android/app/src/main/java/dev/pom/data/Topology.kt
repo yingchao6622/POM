@@ -38,10 +38,10 @@ fun featured(ports: List<Interface>, prefs: List<Pref>, uplink: String = ""): Li
     val selected = visible.filter {
         val p = byName[it.name]
         p?.pinned == true || (!virtual.containsMatchIn(it.name) &&
-            ((p?.alias ?: it.alias).isNotBlank() || it.name == uplink ||
+            (!p?.alias.isNullOrBlank() || it.alias.isNotBlank() || it.name == uplink ||
                 (it.running && it.name.contains("wan", true))))
     }
-    return selected.ifEmpty {
+    return selected.sortedByDescending { byName[it.name]?.pinned == true }.ifEmpty {
         visible.filter { it.running && !it.disabled && !virtual.containsMatchIn(it.name) }
             .sortedByDescending { it.rxBps + it.txBps }.take(2)
     }
@@ -57,4 +57,19 @@ fun List<Host>.tree(): List<Pair<Host, Int>> = buildList {
     }
     children[""]?.forEach { visit(it, 0) }
     this@tree.forEach { visit(it, 0) }
+}
+
+internal data class Branch(val host: Host, val depth: Int, val guides: List<Int>, val children: Int)
+
+internal fun List<Host>.branches(): List<Branch> {
+    val order = tree()
+    val lastChild = order.filter { it.second > 0 }.associate { it.first.parent to it.first.id }
+    val counts = order.filter { it.second > 0 }.groupingBy { it.first.parent }.eachCount()
+    val guides = mutableListOf<Int>()
+    return order.map { (host, level) ->
+        // 跨列表项延续竖线，到最后一个同级节点结束。
+        guides.removeAll { it >= level }
+        if (level > 0 && lastChild[host.parent] != host.id) guides += level
+        Branch(host, level, guides.toList(), counts[host.id] ?: 0)
+    }
 }

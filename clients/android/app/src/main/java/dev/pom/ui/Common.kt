@@ -1,6 +1,8 @@
 package dev.pom.ui
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -36,12 +38,7 @@ import kotlinx.coroutines.flow.filter
         c.ws.traffic.filter { it.id == id }.collect { samples = (samples + it).takeLast(90) }
     }
     Page {
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("在线  ${s.devicesOnline} / ${s.devicesTotal}", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                Badge("活跃告警  ${s.alertsCount}", s.alertsCount == 0)
-            }
-        }
+        item { OverviewSummary(s) }
         val hosts = topology?.nodes.orEmpty()
         items(data.devices, key = { it.id }) { d ->
             val host = hosts.find { it.id == d.id }
@@ -62,6 +59,28 @@ import kotlinx.coroutines.flow.filter
             }
         }
         item { AlertHistory(4, s.alertsCount) }
+    }
+}
+
+@Composable internal fun OverviewSummary(summary: Summary) {
+    val s = LocalPomStyle.current
+    val fraction = summary.devicesOnline.toFloat() / summary.devicesTotal.coerceAtLeast(1)
+    Surface(shape = s.shape, color = s.card, border = s.outline) {
+        Row(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(s.accent.copy(.10f), s.upload.copy(.02f))))
+            .padding(s.padding), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            CircularProgressIndicator(progress = { fraction.coerceIn(0f, 1f) }, modifier = Modifier.size(42.dp),
+                color = s.download, trackColor = s.muted.copy(.18f), strokeWidth = 5.dp)
+            Column(Modifier.weight(1.2f)) {
+                Text("在线设备", color = s.muted, style = MaterialTheme.typography.labelMedium)
+                Figure("${summary.devicesOnline} / ${summary.devicesTotal}", s.text, compact = true)
+            }
+            VerticalDivider(Modifier.height(36.dp), color = s.border)
+            Column(Modifier.weight(1f)) {
+                Text("活跃告警", color = s.muted, style = MaterialTheme.typography.labelMedium)
+                Figure(summary.alertsCount.toString(), if (summary.alertsCount > 0) s.danger else s.success, compact = true)
+            }
+        }
     }
 }
 

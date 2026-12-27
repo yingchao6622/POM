@@ -117,16 +117,7 @@ private val actions = mapOf("启动" to "start", "关机" to "shutdown", "重启
     val id = device.id
     when (device.type) {
         "snmp" -> Load(id, live = true, fetch = { switchStatus(id) }) { sw ->
-            Page {
-                item {
-                    Panel(sw.name.ifBlank { device.name }) {
-                        Text(sw.description)
-                        Text("已运行 ${duration(sw.uptime)}")
-                        Text("PoE 总功率  ${sw.power?.let { number(it) + " W" } ?: "—"}   ·   ${sw.interfaces.size} 端口")
-                    }
-                }
-                item { Ports(id, "交换机端口", sw.interfaces) }
-            }
+            SwitchDetail(id, sw, device.name)
         }
         "mikrotik" -> Load(id, live = true, fetch = { router(id) }) { r ->
             Interfaces(id, r.interfaces, r.dhcpLeases) {

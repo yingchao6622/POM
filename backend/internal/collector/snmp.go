@@ -77,9 +77,11 @@ func (a *snmpAdapter) client(ctx context.Context) *g.GoSNMP {
 }
 
 const (
-	systemOID = ".1.3.6.1.2.1.1."
-	ifTable   = ".1.3.6.1.2.1.2.2.1."
-	ifXTable  = ".1.3.6.1.2.1.31.1.1.1."
+	systemOID   = ".1.3.6.1.2.1.1."
+	ifTable     = ".1.3.6.1.2.1.2.2.1."
+	ifXTable    = ".1.3.6.1.2.1.31.1.1.1."
+	huaweiPower = ".1.3.6.1.4.1.2011.5.25.195.3.1.10"
+	mainPower   = ".1.3.6.1.2.1.105.1.3.1.1.4"
 )
 
 type column map[int]any
@@ -100,23 +102,66 @@ func snmpText(v any) string {
 	return strings.TrimSpace(string(b))
 }
 
+func portName(v any) string {
+	name := strings.TrimSpace(strings.Trim(snmpText(v), "\x00"))
+	switch strings.ToLower(name) {
+	case "-", "--", "n/a", "unknown", "null", "null0":
+		return ""
+	}
+	return name
+}
+
+// 虚拟口仍可单独查看和置顶，整机汇总只计一次底层端口流量。
+func virtualSwitchPort(p model.Port) bool {
+	switch p.Type {
+	case "24", "53", "131", "135", "136", "161", "209": // 回环、虚拟口、隧道、VLAN、聚合口、网桥
+		return true
+	}
+	// 部分设备不支持 ifType，或将逻辑接口也标为以太网。
+	name := strings.ToLower(strings.TrimSpace(p.Name))
+	for _, prefix := range []string{"loopback", "null", "vlan", "eth-trunk", "ethtrunk", "port-channel", "portchannel", "bridge", "br-", "bond", "tunnel"} {
+		if strings.HasPrefix(name, prefix) {
+			return true
+		}
+	}
+	switch strings.TrimRight(name, "0123456789") {
+	case "lo", "br", "po", "ae":
+		return true
+	}
+	if _, sub, ok := strings.Cut(name, "."); ok {
+		_, err := strconv.ParseUint(sub, 10, 32)
+		return err == nil
+	}
+	return false
+}
+
 func (a *snmpAdapter) ports(t table, ticks uint64, now time.Time) []model.Port {
-	names := maps.Clone(t[ifTable+"2"])
-	if names == nil {
-		names = column{}
+	// 优先保留原有 ifDescr，描述缺失或重复时用 ifName 区分端口。
+	names := map[int]string{}
+	counts := map[string]int{}
+	for i, v := range t[ifTable+"2"] {
+		name := portName(v)
+		if i > 0 && name != "" {
+			names[i] = name
+			counts[name]++
+		}
 	}
 	for i, v := range t[ifXTable+"1"] {
-		if snmpText(names[i]) == "" {
-			names[i] = v
+		if i > 0 && (names[i] == "" || counts[names[i]] > 1) {
+			if name := portName(v); name != "" {
+				names[i] = name
+			}
 		}
 	}
 	next := map[int]sample{}
 	ports := []model.Port{}
+	seen := map[string]bool{}
 	for _, i := range slices.Sorted(maps.Keys(names)) {
-		name := snmpText(names[i])
-		if name == "" {
+		name := names[i]
+		if seen[name] {
 			continue
 		}
+		seen[name] = true
 		n := func(col string) uint64 { return g.ToBigInt(t[col][i]).Uint64() }
 		s := sample{name, t.count(i, "6", "10"), t.count(i, "10", "16")}
 		next[i] = s
@@ -177,32 +222,54 @@ func (a *snmpAdapter) Poll(ctx context.Context) (any, error) {
 	if len(sw.Interfaces) == 0 {
 		return nil, errors.New("SNMP interface table unavailable")
 	}
-	readPower(c, &sw)
+	// PoE 是可选数据，限制探测时间，避免不响应的 OID 拖慢轮询。
+	powerCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	c.Context, c.Timeout, c.Retries = powerCtx, time.Second, 0
+	readPower(c.BulkWalk, &sw)
 	return sw, nil
 }
 
 // 华为按 ifIndex 上报 mW，标准 POWER-ETHERNET-MIB 按供电组上报 W。
-func readPower(c *g.GoSNMP, sw *model.Switch) {
-	const huawei = ".1.3.6.1.4.1.2011.5.25.195.3.1.10"
-	const mainPower = ".1.3.6.1.2.1.105.1.3.1.1.4"
-	watts := map[int]float64{}
-	err := c.BulkWalk(huawei, func(p g.SnmpPDU) error {
-		i, e := strconv.Atoi(strings.TrimPrefix(p.Name, huawei+"."))
-		if e == nil {
-			watts[i] = max(0, float64(g.ToBigInt(p.Value).Int64())/1000)
+func readPower(walk func(string, g.WalkFunc) error, sw *model.Switch) {
+	read := func(oid string) (map[int]int64, error) {
+		values := map[int]int64{}
+		err := walk(oid, func(p g.SnmpPDU) error {
+			suffix, ok := strings.CutPrefix(p.Name, oid+".")
+			if !ok || p.Value == nil || (p.Type != g.Integer && p.Type != g.Gauge32) {
+				return nil
+			}
+			i, err := strconv.Atoi(suffix)
+			n := g.ToBigInt(p.Value).Int64()
+			if err == nil && i > 0 && n >= 0 {
+				values[i] = n
+			}
+			return nil
+		})
+		return values, err
+	}
+
+	milliwatts, err := read(huaweiPower)
+	var sum int64
+	matched := false
+	for i := range sw.Interfaces {
+		p := &sw.Interfaces[i]
+		if mw, ok := milliwatts[p.Index]; ok {
+			p.PoeW = float64(mw) / 1000
+			sum += mw
+			matched = true
 		}
-		return nil
-	})
-	if err == nil && len(watts) > 0 {
-		for i := range sw.Interfaces {
-			p := &sw.Interfaces[i]
-			p.PoeW = watts[p.Index]
-			sw.PoeTotalW += p.PoeW
-		}
+	}
+	sw.PoeTotalW = float64(sum) / 1000
+	if matched && err == nil {
 		return
 	}
-	var total float64
-	if c.BulkWalk(mainPower, func(p g.SnmpPDU) error { total += float64(g.ToBigInt(p.Value).Uint64()); return nil }) == nil {
-		sw.PoeTotalW = total
+
+	// 端口表中途失败时保留已读数据，完整的供电组总功率优先。
+	if groups, err := read(mainPower); err == nil && len(groups) > 0 {
+		sw.PoeTotalW = 0
+		for _, watts := range groups {
+			sw.PoeTotalW += float64(watts)
+		}
 	}
 }

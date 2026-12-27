@@ -442,7 +442,13 @@ func (en *entry) sampleNetwork(parent context.Context) {
 	}
 }
 
-var ErrDuplicate = errors.New("device already exists")
+// ValidationError 只携带可公开的校验提示。
+type ValidationError string
+
+func (e ValidationError) Error() string { return string(e) }
+func (e ValidationError) Unwrap() error { return ErrInvalid }
+
+var ErrDuplicate = errors.New("duplicate device id")
 var ErrDemo = errors.New("set POM_DEMO=false to manage devices")
 
 func publicDevice(d config.Device) M {
@@ -492,7 +498,7 @@ func (m *Manager) UpsertDevice(id string, d config.Device) (M, error) {
 			return nil, ErrMissing
 		}
 		if d.ID != "" && d.ID != id {
-			return nil, ErrInvalid
+			return nil, ValidationError("device id does not match path")
 		}
 		d.ID = id
 		old := m.cfg.Devices[i]
@@ -526,8 +532,8 @@ func (m *Manager) UpsertDevice(id string, d config.Device) (M, error) {
 			d.Enabled = old.Enabled
 		}
 	}
-	if d.Validate() != nil {
-		return nil, ErrInvalid
+	if err := d.Validate(); err != nil {
+		return nil, ValidationError(err.Error())
 	}
 	if err := m.db.SaveDevice(d); err != nil {
 		return nil, err

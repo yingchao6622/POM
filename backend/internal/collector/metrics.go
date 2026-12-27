@@ -49,8 +49,10 @@ func metrics(v any) (map[string]float64, *model.NAS) {
 		for _, p := range t.Interfaces {
 			m["snmp.iface."+p.Name+".rx_bps"] = p.RxBps
 			m["snmp.iface."+p.Name+".tx_bps"] = p.TxBps
-			m["net_rx_bps"] += p.RxBps
-			m["net_tx_bps"] += p.TxBps
+			if !virtualSwitchPort(p) {
+				m["net_rx_bps"] += p.RxBps
+				m["net_tx_bps"] += p.TxBps
+			}
 		}
 	case model.Router:
 		memory(t.MemUsed, t.MemTotal)

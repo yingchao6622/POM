@@ -41,19 +41,23 @@ import kotlinx.coroutines.*
         }, dismissButton = { TextButton(dismiss, enabled = !saving) { Text("取消") } })
 }
 
-@Composable fun PreferenceEditor(id: String, ports: List<Interface>, prefs: List<Pref>, dismiss: () -> Unit) {
+@Composable fun PreferenceEditor(id: String, ports: List<Interface>, prefs: List<Pref>, focus: String? = null, dismiss: () -> Unit) {
     val api = LocalConsole.current.api
-    val values = remember {
+    val values = remember(id, focus) {
         (ports.map { p -> prefs.find { it.name == p.name } ?: Pref(p.name, "", false, false) } + prefs)
-            .distinctBy { it.name }.toMutableStateList()
+            .distinctBy { it.name }.filter { focus == null || it.name == focus }.toMutableStateList()
     }
-    SaveDialog("接口精选/别名", dismiss, { api.savePreferences(id, values.toList()) }) {
+    SaveDialog(if (focus == null) "接口精选 / 别名" else "编辑端口", dismiss, {
+        // 接口全量覆盖，单口编辑时保留其他端口的偏好。
+        val updated = if (focus == null) values.toList() else prefs.filterNot { it.name == focus } + values
+        api.savePreferences(id, updated)
+    }) {
         itemsIndexed(values, key = { _, p -> p.name }) { i, p ->
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(p.name, Modifier.weight(1f))
-                    Checkbox(p.pinned, { values[i] = p.copy(pinned = it, hidden = !it) })
-                    Text("精选")
+                    Checkbox(p.pinned, { values[i] = p.copy(pinned = it, hidden = false) })
+                    Text("置顶")
                 }
                 OutlinedTextField(p.alias, { values[i] = p.copy(alias = it) }, singleLine = true, label = { Text("显示别名") })
                 ChoiceChip(p.hidden, { values[i] = p.copy(hidden = !p.hidden, pinned = false) }) { Text("从精选中隐藏") }
